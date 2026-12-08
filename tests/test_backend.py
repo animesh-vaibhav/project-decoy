@@ -74,8 +74,8 @@ def test_closed_loop_waypoint_and_disturbance_rejection(controller_mode):
     for _ in range(450):
         pkt = backend.step(add_sensor_noise=False)
 
-    assert len(pkt) == 148
-    vals = struct.unpack("37f", pkt)
+    assert len(pkt) == 168
+    vals = struct.unpack("42f", pkt)
     assert all(np.isfinite(vals))
     pos = np.array(vals[0:3])
     assert np.linalg.norm(pos - np.array([8.0, -4.0, 54.0])) < 1.0
@@ -186,7 +186,7 @@ def test_four_side_fan_rpms_and_pause_and_vbs_depth_recovery():
     backend.apply_ui_payload({"target_x": 0.0, "target_y": 0.0, "target_z": 50.0})
     for _ in range(450):
         pkt = backend.step(add_sensor_noise=False)
-    assert len(pkt) == 148
+    assert len(pkt) == 168
     assert abs(backend.current_x[2] - 50.0) < 1.0
     assert backend.envelope_exceeded is False
 
@@ -195,15 +195,41 @@ def test_four_side_fan_rpms_and_pause_and_vbs_depth_recovery():
     frozen_z = float(backend.current_x[2])
     backend.apply_ui_payload({"paused": True})
     pkt_paused = backend.step(add_sensor_noise=False)
-    vals_paused = struct.unpack("37f", pkt_paused)
+    vals_paused = struct.unpack("42f", pkt_paused)
     assert backend.sim_time_s == pytest.approx(frozen_t)
     assert backend.current_x[2] == pytest.approx(frozen_z)
     assert (int(round(vals_paused[31])) & 8) == 8
     backend.apply_ui_payload({"paused": False})
     pkt_resumed = backend.step(add_sensor_noise=False)
-    vals_resumed = struct.unpack("37f", pkt_resumed)
+    vals_resumed = struct.unpack("42f", pkt_resumed)
     assert backend.sim_time_s > frozen_t
     assert (int(round(vals_resumed[31])) & 8) == 0
+
+
+def test_velocity_guidance_mode_and_pinn_telemetry_fields():
+    """V3.4: Velocity setpoint mode tracks surge/sway/heave and packs 42f angular rates + ONNX stats."""
+    backend = AUVSimulationBackend(dt=0.05, controller_mode="pinn", enable_side_fans=True)
+    backend.apply_ui_payload({
+        "guidance_mode": "velocity",
+        "target_vx": 1.2,
+        "target_vy": 0.35,
+        "target_vz": -0.2,
+        "current_speed": 0.4,
+        "current_dir_deg": 90.0,
+    })
+    assert backend.current_vel_ned[0] == pytest.approx(0.0, abs=1e-6)
+    assert backend.current_vel_ned[1] == pytest.approx(0.4, abs=1e-6)
+
+    pkt = b""
+    for _ in range(120):
+        pkt = backend.step(add_sensor_noise=False)
+
+    assert len(pkt) == 168
+    vals = struct.unpack("42f", pkt)
+    assert vals[6] == pytest.approx(1.2, abs=0.15)
+    assert vals[7] == pytest.approx(0.35, abs=0.15)
+    assert vals[40] >= 0.0  # last_onnx_ms
+    assert np.isfinite(vals[41])  # last_pinn_residual
 
 
 def test_onnx_calibrated_outputs():
@@ -345,7 +371,7 @@ def test_four_side_fan_rpms_and_pause_and_vbs_depth_recovery():
     backend.apply_ui_payload({"target_x": 0.0, "target_y": 0.0, "target_z": 50.0})
     for _ in range(450):
         pkt = backend.step(add_sensor_noise=False)
-    assert len(pkt) == 148
+    assert len(pkt) == 168
     assert abs(backend.current_x[2] - 50.0) < 1.0
     assert backend.envelope_exceeded is False
 
@@ -354,12 +380,38 @@ def test_four_side_fan_rpms_and_pause_and_vbs_depth_recovery():
     frozen_z = float(backend.current_x[2])
     backend.apply_ui_payload({"paused": True})
     pkt_paused = backend.step(add_sensor_noise=False)
-    vals_paused = struct.unpack("37f", pkt_paused)
+    vals_paused = struct.unpack("42f", pkt_paused)
     assert backend.sim_time_s == pytest.approx(frozen_t)
     assert backend.current_x[2] == pytest.approx(frozen_z)
     assert (int(round(vals_paused[31])) & 8) == 8
     backend.apply_ui_payload({"paused": False})
     pkt_resumed = backend.step(add_sensor_noise=False)
-    vals_resumed = struct.unpack("37f", pkt_resumed)
+    vals_resumed = struct.unpack("42f", pkt_resumed)
     assert backend.sim_time_s > frozen_t
     assert (int(round(vals_resumed[31])) & 8) == 0
+
+
+def test_velocity_guidance_mode_and_pinn_telemetry_fields():
+    """V3.4: Velocity setpoint mode tracks surge/sway/heave and packs 42f angular rates + ONNX stats."""
+    backend = AUVSimulationBackend(dt=0.05, controller_mode="pinn", enable_side_fans=True)
+    backend.apply_ui_payload({
+        "guidance_mode": "velocity",
+        "target_vx": 1.2,
+        "target_vy": 0.35,
+        "target_vz": -0.2,
+        "current_speed": 0.4,
+        "current_dir_deg": 90.0,
+    })
+    assert backend.current_vel_ned[0] == pytest.approx(0.0, abs=1e-6)
+    assert backend.current_vel_ned[1] == pytest.approx(0.4, abs=1e-6)
+
+    pkt = b""
+    for _ in range(120):
+        pkt = backend.step(add_sensor_noise=False)
+
+    assert len(pkt) == 168
+    vals = struct.unpack("42f", pkt)
+    assert vals[6] == pytest.approx(1.2, abs=0.15)
+    assert vals[7] == pytest.approx(0.35, abs=0.15)
+    assert vals[40] >= 0.0  # last_onnx_ms
+    assert np.isfinite(vals[41])  # last_pinn_residual

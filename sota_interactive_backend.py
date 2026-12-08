@@ -22,7 +22,7 @@ from sota_auv_generator import (
 
 UDP_IP = "127.0.0.1"
 UDP_PORT_RECEIVE = 5005  # Listening to Unity 3D UI commands (JSON)
-UDP_PORT_SEND = 5006     # Sending 37-float (148-byte) telemetry to Unity 3D
+UDP_PORT_SEND = 5006     # Sending 42-float (168-byte) telemetry to Unity 3D
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CANDIDATE_ONNX = os.path.join(BASE_DIR, "sota_pinn_nndo_v2.onnx")
@@ -148,6 +148,8 @@ class AUVSimulationBackend:
 
         # Observer & actuator telemetry memory
         self.paused = False
+        self.guidance_mode = "position"  # "position" or "velocity"
+        self.target_vel_body = np.zeros(3, dtype=np.float64)
         self._depth_err_int = 0.0
         self.ndo_z = np.zeros(6, dtype=np.float64)
         self.tau_d_hat = np.zeros(6, dtype=np.float64)
@@ -158,6 +160,8 @@ class AUVSimulationBackend:
         self.last_fins = np.zeros(4, dtype=np.float64)
         self.last_saturation = 0.0
         self.last_step_ms = 0.0
+        self.last_onnx_ms = 0.0
+        self.last_pinn_residual = 0.0
         self.envelope_exceeded = False
         self.weathervaning_active = False
         self._has_prev_step = False
@@ -328,6 +332,14 @@ class AUVSimulationBackend:
         self.target_state[1] = float(payload.get("target_y", self.target_state[1]))
         self.target_state[2] = float(payload.get("target_z", self.target_state[2]))
 
+        g_mode = payload.get("guidance_mode")
+        if g_mode in ("position", "velocity"):
+            self.guidance_mode = g_mode
+        if "target_vx" in payload or "target_vy" in payload or "target_vz" in payload:
+            self.target_vel_body[0] = float(np.clip(payload.get("target_vx", self.target_vel_body[0]), -2.8, 2.8))
+            self.target_vel_body[1] = float(np.clip(payload.get("target_vy", self.target_vel_body[1]), -1.5, 1.5))
+            self.target_vel_body[2] = float(np.clip(payload.get("target_vz", self.target_vel_body[2]), -1.2, 1.2))
+
         temp_c = float(payload.get("temperature", self.current_env[0]))
         salinity_psu = float(payload.get("salinity", self.current_env[1]))
         depth_m = max(float(self.current_x[2]), 0.1)
@@ -338,9 +350,15 @@ class AUVSimulationBackend:
         self.current_env[3] = compute_medwin_sound_speed(temp_c, salinity_psu, depth_m)
         self.viscosity = compute_seawater_viscosity(temp_c, salinity_psu)
 
-        # True fluid ocean current velocity (NED m/s)
-        self.current_vel_ned[0] = float(payload.get("current_vx", self.current_vel_ned[0]))
-        self.current_vel_ned[1] = float(payload.get("current_vy", self.current_vel_ned[1]))
+        # True fluid ocean current velocity (NED m/s) via cartesian or polar speed+dir
+        if "current_speed" in payload and "current_dir_deg" in payload and "current_vx" not in payload:
+            c_spd = float(np.clip(payload["current_speed"], 0.0, 2.5))
+            c_rad = np.radians(float(payload["current_dir_deg"]))
+            self.current_vel_ned[0] = c_spd * float(np.cos(c_rad))
+            self.current_vel_ned[1] = c_spd * float(np.sin(c_rad))
+        else:
+            self.current_vel_ned[0] = float(payload.get("current_vx", self.current_vel_ned[0]))
+            self.current_vel_ned[1] = float(payload.get("current_vy", self.current_vel_ned[1]))
 
         # Explicit disturbance forces (N): accept new dist_force_x/y or legacy ocean_current_x/y
         if "dist_force_x" in payload:
@@ -373,57 +391,70 @@ class AUVSimulationBackend:
         eta = x_clean[0:6]
         nu = x_clean[6:12]
 
-        # Outer guidance: update VBS target with integral trim for zero steady-state depth error
+        c_ps, s_ps = np.cos(eta[5]), np.sin(eta[5])
         err_pos = self.target_state[0:3] - eta[0:3]
         dist_xy = float(np.hypot(err_pos[0], err_pos[1]))
-        self._depth_err_int = float(np.clip(self._depth_err_int + err_pos[2] * self.dt, -25.0, 25.0))
-        vbs_target = float(
-            np.clip(-0.0020 * err_pos[2] - 0.0002 * self._depth_err_int, -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL)
-        )
+
+        if self.guidance_mode == "velocity":
+            self._depth_err_int = float(np.clip(self._depth_err_int * 0.95, -25.0, 25.0))
+            vbs_target = float(np.clip(-0.0015 * self.target_vel_body[2], -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL))
+            self.weathervaning_active = False
+            att_err = np.array([-eta[3], -eta[4], 0.0], dtype=np.float64)
+            att_err = (att_err + np.pi) % (2.0 * np.pi) - np.pi
+            nu_dot_ref = np.zeros(6, dtype=np.float64)
+            nu_dot_ref[0:3] = np.array([2.2, 2.0, 2.4]) * (self.target_vel_body - nu[0:3])
+            nu_dot_ref[3:6] = np.array([1.5, 1.5, 0.0]) * att_err - np.array([2.5, 3.0, 2.5]) * nu[3:6]
+        else:
+            # Outer guidance: update VBS target with integral trim for zero steady-state depth error
+            self._depth_err_int = float(np.clip(self._depth_err_int + err_pos[2] * self.dt, -25.0, 25.0))
+            vbs_target = float(
+                np.clip(-0.0020 * err_pos[2] - 0.0002 * self._depth_err_int, -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL)
+            )
+            tau_d_ned_x = c_ps * self.tau_d_hat[0] - s_ps * self.tau_d_hat[1]
+            tau_d_ned_y = s_ps * self.tau_d_hat[0] + c_ps * self.tau_d_hat[1]
+            lat_cap = 160.0 if self.enable_side_fans else 55.0
+
+            guided_target = np.copy(self.target_state)
+            if abs(self.tau_d_hat[1]) > 0.85 * lat_cap or (dist_xy > 2.5 and abs(self.tau_d_hat[1]) > 0.4 * lat_cap):
+                req_x = err_pos[0] * 18.0 - tau_d_ned_x
+                req_y = err_pos[1] * 18.0 - tau_d_ned_y
+                if np.hypot(req_x, req_y) > 1.0:
+                    guided_target[5] = float(np.arctan2(req_y, req_x))
+                    self.weathervaning_active = True
+            else:
+                self.weathervaning_active = False
+
+            err_eta = guided_target[0:6] - eta
+            err_eta[3:6] = (err_eta[3:6] + np.pi) % (2.0 * np.pi) - np.pi
+            err_body = np.copy(err_eta)
+            err_body[0] = c_ps * err_eta[0] + s_ps * err_eta[1]
+            err_body[1] = -s_ps * err_eta[0] + c_ps * err_eta[1]
+            pos_smooth = np.tanh(err_body) * np.minimum(np.abs(err_body), 2.0)
+            nu_dot_ref = self.Kp @ pos_smooth - self.Kd @ nu
+
         vbs_delta = float(np.clip(vbs_target - self.current_env[4], -fossen.VBS_PUMP_RATE * self.dt, fossen.VBS_PUMP_RATE * self.dt))
         self.current_env[4] += vbs_delta
 
-        # Estimate NED disturbance vector from NDO for weathervane heading selection
-        c_ps, s_ps = np.cos(eta[5]), np.sin(eta[5])
-        tau_d_ned_x = c_ps * self.tau_d_hat[0] - s_ps * self.tau_d_hat[1]
-        tau_d_ned_y = s_ps * self.tau_d_hat[0] + c_ps * self.tau_d_hat[1]
-        lat_cap = 160.0 if self.enable_side_fans else 55.0
-
-        guided_target = np.copy(self.target_state)
-        if abs(self.tau_d_hat[1]) > 0.85 * lat_cap or (dist_xy > 2.5 and abs(self.tau_d_hat[1]) > 0.4 * lat_cap):
-            req_x = err_pos[0] * 18.0 - tau_d_ned_x
-            req_y = err_pos[1] * 18.0 - tau_d_ned_y
-            if np.hypot(req_x, req_y) > 1.0:
-                guided_target[5] = float(np.arctan2(req_y, req_x))
-                self.weathervaning_active = True
-        else:
-            self.weathervaning_active = False
-
-        err_eta = guided_target[0:6] - eta
-        err_eta[3:6] = (err_eta[3:6] + np.pi) % (2.0 * np.pi) - np.pi
-
-        # Rotate Earth-frame position error into body frame
-        err_body = np.copy(err_eta)
-        err_body[0] = c_ps * err_eta[0] + s_ps * err_eta[1]
-        err_body[1] = -s_ps * err_eta[0] + c_ps * err_eta[1]
-
-        pos_smooth = np.tanh(err_body) * np.minimum(np.abs(err_body), 2.0)
-        nu_dot_ref = self.Kp @ pos_smooth - self.Kd @ nu
-
         # Cancel only passive hull weight-buoyancy offset (vbs=0) so active VBS assists vertical recovery
         g_passive = fossen.compute_restoring_forces(eta, rho, 0.0)
+        M_rho, M_rho_inv = self._get_mass_and_inv(rho)
+        c_fossen = fossen.compute_coriolis(nu, rho=rho)
+        d_fossen = -fossen.compute_damping(nu, rho=rho, viscosity=self.viscosity)
+        tau_fossen = M_rho @ nu_dot_ref + c_fossen + d_fossen + g_passive
 
         if self.controller_mode == "pinn" and self.ort_session is not None:
+            t_onnx0 = time.perf_counter()
             M_dyn, C_dyn, D_dyn, _ = self.query_onnx_diagnostics(x_clean, self.current_env)
+            self.last_onnx_ms = (time.perf_counter() - t_onnx0) * 1000.0
             M_mat = M_dyn[0].astype(np.float64)
             c_vec = C_dyn[0].astype(np.float64) @ nu
             d_vec = D_dyn[0].astype(np.float64) @ nu
             tau_mpc = M_mat @ nu_dot_ref + c_vec + d_vec + g_passive
+            self.last_pinn_residual = float(np.linalg.norm(M_rho_inv @ (tau_mpc - tau_fossen)))
         else:
-            M_rho, _ = self._get_mass_and_inv(rho)
-            c_vec = fossen.compute_coriolis(nu, rho=rho)
-            d_vec = -fossen.compute_damping(nu, rho=rho, viscosity=self.viscosity)
-            tau_mpc = M_rho @ nu_dot_ref + c_vec + d_vec + g_passive
+            self.last_onnx_ms = 0.0
+            self.last_pinn_residual = 0.0
+            tau_mpc = tau_fossen
 
         tau_des = tau_mpc - self.tau_d_hat
         alloc = fossen.allocate_actuators(tau_des, nu, rho, enable_side_fans=self.enable_side_fans)
@@ -437,7 +468,10 @@ class AUVSimulationBackend:
         self.last_side_fan_rpms = alloc["side_fan_rpms"]
         self.last_fins = alloc["fins"]
         self.last_saturation = alloc["saturation"]
-        self.envelope_exceeded = bool(alloc["saturation"] >= 0.99 and np.linalg.norm(err_pos) > 1.2)
+        if self.guidance_mode == "velocity":
+            self.envelope_exceeded = bool(alloc["saturation"] >= 0.99 and np.linalg.norm(self.target_vel_body - nu[0:3]) > 0.4)
+        else:
+            self.envelope_exceeded = bool(alloc["saturation"] >= 0.99 and np.linalg.norm(err_pos) > 1.2)
         return self.last_tau_cmd
 
     def _update_ndo(self, x_clean: np.ndarray, tau_cmd: np.ndarray, rho: float, viscosity: float) -> None:
@@ -496,7 +530,7 @@ class AUVSimulationBackend:
             | (8 if self.paused else 0)
         )
         return struct.pack(
-            "37f",
+            "42f",
             float(self.current_x[0]),
             float(self.current_x[1]),
             float(self.current_x[2]),
@@ -534,6 +568,11 @@ class AUVSimulationBackend:
             float(self.last_side_fan_rpms[2]),
             float(self.last_side_fan_rpms[3]),
             float(self.last_step_ms),
+            float(self.current_x[9]),
+            float(self.current_x[10]),
+            float(self.current_x[11]),
+            float(self.last_onnx_ms),
+            float(self.last_pinn_residual),
         )
 
     def step(self, add_sensor_noise: bool = True) -> bytes:
