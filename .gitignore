@@ -1,0 +1,54 @@
+# Python & Jupyter
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Large Local Training Datasets (> 50 MiB GitHub warning / > 100 MiB block)
+*.csv
+*.h5
+*.hdf5
+*.parquet
+*.npz
+
+# Recoverable Local Backups & OS Artifacts
+backups/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Unity Generated / Cache Folders (both root and inner decoy project)
+**/[Ll]ibrary/
+**/[Tt]emp/
+**/[Oo]bj/
+**/[Bb]uild/
+**/[Bb]uilds/
+**/[Ll]ogs/
+**/[Uu]ser[Ss]ettings/
+**/[Mm]emoryCaptures/
+**/[Rr]ecordings/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+*.apk
+*.aab
+*.unitypackage
+crashlytics-build.properties

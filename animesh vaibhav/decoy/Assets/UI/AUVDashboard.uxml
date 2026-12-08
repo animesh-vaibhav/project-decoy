@@ -1,0 +1,239 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Style src="AUVDashboard.uss" />
+    <ui:VisualElement name="auv-root" class="auv-root" picking-mode="Ignore">
+        <!-- Top Status & Quick Action Bar -->
+        <ui:VisualElement name="top-bar" class="top-bar" picking-mode="Position">
+            <ui:VisualElement class="top-left" picking-mode="Ignore">
+                <ui:Label text="MARINE DIGITAL TWIN V3.3" class="app-title" />
+                <ui:Label name="lbl-status" text="WAITING (UDP 5006)" class="status-pill" />
+                <ui:Label name="lbl-envelope" text="NOMINAL" class="status-pill status-pill--connected" style="margin-left: 6px;" />
+                <ui:Label name="lbl-latency" text="-- ms/step" class="status-pill status-pill--muted" style="margin-left: 6px;" />
+            </ui:VisualElement>
+            <ui:VisualElement class="top-actions" picking-mode="Ignore">
+                <ui:Button name="btn-pause" text="PAUSE" tooltip="Pause or resume Python 6-DOF physics integration" class="hud-btn" />
+                <ui:Button name="btn-mode-fossen" text="FOSSEN" tooltip="Fossen 6-DOF DO-MPC + NDO controller" class="hud-btn hud-btn--active" />
+                <ui:Button name="btn-mode-pinn" text="PINN ONNX" tooltip="PINN ONNX residual dynamics controller" class="hud-btn" />
+                <ui:Button name="btn-toggle-sidefans" text="4 FANS: ON" tooltip="Toggle 4 side-integrated ducted thrusters" class="hud-btn hud-btn--active" />
+                <ui:Button name="btn-reset" text="RESET" tooltip="Reset vehicle, trajectory dots, and integrator" class="hud-btn hud-btn--warn" />
+                <ui:Button name="btn-toggle-drawer" text="HIDE" tooltip="Collapse or expand control panel" class="hud-btn" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- Two Side Panels Leaving Clear Center Viewport (Fits 1280x720 cleanly) -->
+        <ui:VisualElement class="hud-columns" picking-mode="Ignore">
+            <!-- LEFT: Tabbed Control Panel -->
+            <ui:VisualElement name="control-drawer" class="panel-card control-drawer" picking-mode="Position">
+                <ui:VisualElement class="tab-bar">
+                    <ui:Button name="tab-btn-guidance" text="GUIDANCE" class="tab-btn tab-btn--active" />
+                    <ui:Button name="tab-btn-ocean" text="OCEAN" class="tab-btn" />
+                    <ui:Button name="tab-btn-acoustics" text="SONAR" class="tab-btn" />
+                    <ui:Button name="tab-btn-view" text="VIEW/RIG" class="tab-btn" />
+                </ui:VisualElement>
+
+                <ui:ScrollView class="drawer-scroll">
+                    <!-- TAB 1: GUIDANCE TARGETS -->
+                    <ui:VisualElement name="tab-pane-guidance" class="tab-pane">
+                        <ui:Label text="WAYPOINT COMMAND (NED)" class="section-header section-header--first" />
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Target North (X)" class="slider-name" />
+                                <ui:Label name="val-target-x" text="0.0 m" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-target-x" low-value="-30" high-value="30" value="0" class="hud-slider" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Target East (Y)" class="slider-name" />
+                                <ui:Label name="val-target-y" text="0.0 m" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-target-y" low-value="-30" high-value="30" value="0" class="hud-slider" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Target Depth (Z)" class="slider-name" />
+                                <ui:Label name="val-target-z" text="50.0 m" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-target-z" low-value="2" high-value="70" value="50" class="hud-slider" />
+                        </ui:VisualElement>
+
+                        <ui:Label text="QUICK MISSION PRESETS" class="section-header" />
+                        <ui:VisualElement class="btn-row">
+                            <ui:Button name="btn-wp-hover" text="ORIGIN 50m" class="hud-btn" />
+                            <ui:Button name="btn-wp-patrol" text="PATROL 14,-8,42" class="hud-btn" />
+                            <ui:Button name="btn-wp-shallow" text="SURVEY 12m" class="hud-btn" />
+                        </ui:VisualElement>
+                        <ui:Label text="Trajectory dots trace AUV stern; green arc predicts bow guidance path." class="hint-caption" />
+                    </ui:VisualElement>
+
+                    <!-- TAB 2: OCEAN, WAVES & CTD -->
+                    <ui:VisualElement name="tab-pane-ocean" class="tab-pane hidden">
+                        <ui:Label text="CURRENTS &amp; EXTERNAL FORCES" class="section-header section-header--first" />
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Current North (u_c)" class="slider-name" />
+                                <ui:Label name="val-curr-vx" text="0.00 m/s" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-curr-vx" low-value="-2.5" high-value="2.5" value="0" class="hud-slider" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Current East (v_c)" class="slider-name" />
+                                <ui:Label name="val-curr-vy" text="0.00 m/s" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-curr-vy" low-value="-2.5" high-value="2.5" value="0" class="hud-slider" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Disturbance Fx / Fy" class="slider-name" />
+                                <ui:Label name="val-dist-fx" text="0 / 0 N" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-dist-fx" low-value="-80" high-value="80" value="0" class="hud-slider" />
+                            <ui:Slider name="sld-dist-fy" low-value="-80" high-value="80" value="0" class="hud-slider" />
+                        </ui:VisualElement>
+
+                        <ui:Label text="GERSTNER WAVES &amp; CTD" class="section-header" />
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Wave Height (H_s)" class="slider-name" />
+                                <ui:Label name="val-wave-h" text="0.6 m" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-wave-h" low-value="0" high-value="3.5" value="0.6" class="hud-slider" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Wave Period (T_w)" class="slider-name" />
+                                <ui:Label name="val-wave-t" text="6.5 s" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-wave-t" low-value="3" high-value="14" value="6.5" class="hud-slider" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Wave Dir" class="slider-name" />
+                                <ui:Label name="val-wave-dir" text="45 deg" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-wave-dir" low-value="0" high-value="360" value="45" class="hud-slider" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Temp / Salinity" class="slider-name" />
+                                <ui:Label name="val-temp" text="15.0 C | 35.0 PSU" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-temp" low-value="0" high-value="35" value="15" class="hud-slider" />
+                            <ui:Slider name="sld-sal" low-value="28" high-value="42" value="35" class="hud-slider" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+
+                    <!-- TAB 3: ACOUSTICS & DRFM -->
+                    <ui:VisualElement name="tab-pane-acoustics" class="tab-pane hidden">
+                        <ui:Label text="DRFM ACOUSTIC DECOY" class="section-header section-header--first" />
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Sonar Ping Freq" class="slider-name" />
+                                <ui:Label name="val-drfm-freq" text="25.0 kHz" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-drfm-freq" low-value="12" high-value="38" value="25" class="hud-slider" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Phantom Range" class="slider-name" />
+                                <ui:Label name="val-drfm-range" text="1500 m" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-drfm-range" low-value="400" high-value="2500" value="1500" class="hud-slider" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Phantom Speed" class="slider-name" />
+                                <ui:Label name="val-drfm-vel" text="5.0 m/s" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-drfm-vel" low-value="-10" high-value="10" value="5" class="hud-slider" />
+                        </ui:VisualElement>
+                        <ui:Label text="UNESCO / Mackenzie seawater density &amp; sound speed modulate acoustic delay + Doppler shift live." class="hint-caption" />
+                    </ui:VisualElement>
+
+                    <!-- TAB 4: CAMERA, HULL VARIANT & SCENE -->
+                    <ui:VisualElement name="tab-pane-view" class="tab-pane hidden">
+                        <ui:Label text="CAMERA PRESETS (RMB DRAG = ORBIT)" class="section-header section-header--first" />
+                        <ui:VisualElement class="btn-row">
+                            <ui:Button name="btn-cam-chase" text="CHASE" class="hud-btn" />
+                            <ui:Button name="btn-cam-cutaway" text="CUTAWAY" class="hud-btn" />
+                            <ui:Button name="btn-cam-side" text="PORT" class="hud-btn" />
+                            <ui:Button name="btn-cam-bow" text="BOW" class="hud-btn" />
+                            <ui:Button name="btn-cam-top" text="TOP" class="hud-btn" />
+                            <ui:Button name="btn-cam-orbit" text="ORBIT" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-cam-reset" text="RESET CAM" class="hud-btn" />
+                        </ui:VisualElement>
+
+                        <ui:Label text="VEHICLE RIG &amp; OVERLAYS" class="section-header" />
+                        <ui:VisualElement class="btn-row">
+                            <ui:Button name="btn-toggle-variant" text="HULL: CUTAWAY" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-toggle-dvl" text="DVL: ON" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-toggle-ukf" text="UKF: ON" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-toggle-dots" text="DOTS: ON" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-toggle-raw" text="SMOOTH" class="hud-btn" />
+                        </ui:VisualElement>
+
+                        <ui:Label text="ENVIRONMENT SCENE" class="section-header" />
+                        <ui:VisualElement class="btn-row">
+                            <ui:Button name="btn-scene-ocean" text="OPEN OCEAN (50m)" class="hud-btn" />
+                            <ui:Button name="btn-scene-coastal" text="COASTAL BAY" class="hud-btn" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                </ui:ScrollView>
+            </ui:VisualElement>
+
+            <!-- RIGHT: Telemetry, Requested vs Actual, and Painter2D Sparklines -->
+            <ui:VisualElement name="telemetry-card" class="panel-card telemetry-card" picking-mode="Position">
+                <ui:Label text="REQUESTED VS ACTUAL (NED)" class="section-header section-header--first" />
+                <ui:VisualElement class="telem-row">
+                    <ui:Label text="Pos (N,E,D)" class="telem-key" />
+                    <ui:Label name="t-pos" text="0.0, 0.0, 50.0 m" class="telem-val telem-val--accent" />
+                </ui:VisualElement>
+                <ui:VisualElement class="telem-row">
+                    <ui:Label text="Target Ref" class="telem-key" />
+                    <ui:Label name="t-req" text="0.0, 0.0, 50.0 m" class="telem-val" />
+                </ui:VisualElement>
+                <ui:VisualElement class="telem-row">
+                    <ui:Label text="Hdg Req / Yaw" class="telem-key" />
+                    <ui:Label name="t-att" text="0.0 / 0.0 deg" class="telem-val" />
+                </ui:VisualElement>
+                <ui:VisualElement class="telem-row">
+                    <ui:Label text="Vel (u,v,w) | Acc" class="telem-key" />
+                    <ui:Label name="t-vel" text="0.00,0.00,0.00 | 0.00" class="telem-val" />
+                </ui:VisualElement>
+
+                <ui:Label text="PROPULSION (1 REAR + 4 FANS) &amp; VBS" class="section-header" />
+                <ui:VisualElement class="telem-row">
+                    <ui:Label text="Aft Prop / Load" class="telem-key" />
+                    <ui:Label name="t-rpm" text="0 RPM | 0%" class="telem-val telem-val--accent" />
+                </ui:VisualElement>
+                <ui:VisualElement class="telem-row">
+                    <ui:Label text="4 Fans (PF/PA/SF/SA)" class="telem-key" />
+                    <ui:Label name="t-fans4" text="0 / 0 / 0 / 0" class="telem-val" />
+                </ui:VisualElement>
+                <ui:VisualElement class="telem-row">
+                    <ui:Label text="VBS / Thrust (X,Y,Z)" class="telem-key" />
+                    <ui:Label name="t-thrust" text="0.00 L | 0/0/0 N" class="telem-val" />
+                </ui:VisualElement>
+                <ui:VisualElement class="telem-row">
+                    <ui:Label text="NDO Dist Est" class="telem-key" />
+                    <ui:Label name="t-ndo" text="0.0, 0.0, 0.0 N" class="telem-val telem-val--warn" />
+                </ui:VisualElement>
+
+                <ui:Label text="CTD, ACOUSTICS &amp; LIVE GRAPHS" class="section-header" />
+                <ui:VisualElement class="telem-row">
+                    <ui:Label text="Rho | c | DVL" class="telem-key" />
+                    <ui:Label name="t-rho" text="1025.0 | 1500.0 | 25m" class="telem-val telem-val--accent" />
+                </ui:VisualElement>
+                <ui:VisualElement class="telem-row">
+                    <ui:Label text="DRFM / Sim Time" class="telem-key" />
+                    <ui:Label name="t-delay" text="0.0 ms | 0.0 s" class="telem-val" />
+                </ui:VisualElement>
+
+                <ui:Label text="DEPTH (CYAN) VS TARGET (REF)" class="chart-caption" />
+                <ui:VisualElement name="chart-depth" class="sparkline-box" />
+                <ui:Label text="THRUST MAG (TEAL) VS NDO DIST (AMBER)" class="chart-caption" />
+                <ui:VisualElement name="chart-thrust" class="sparkline-box" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

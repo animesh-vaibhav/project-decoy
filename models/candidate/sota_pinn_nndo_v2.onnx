@@ -1,0 +1,1935 @@
+
+pytorch
+2.14.0+cpu:ªß
+Ã
+state_x
+val_3
+val_7
+val_11
+val_11slice_1node_slice_1"SliceJH
+	namespace;: __main__.ConditionedFossenPINN/slice_1: aten.slice.TensorJY
+pkg.torch.onnx.class_hierarchy7['__main__.ConditionedFossenPINN', 'aten.slice.Tensor']Jê
+pkg.torch.onnx.fx_nodev%slice_1 : [num_users=1] = call_function[target=torch.ops.aten.slice.Tensor](args = (%state_x, 1, 6, 12), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'slice_1']Jù
+pkg.torch.onnx.stack_traceFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 185, in forward
+    nu = state_x[:, 6:12]
+ø
+slice_1
+nu_scaledivnode_div"DivJB
+	namespace5: __main__.ConditionedFossenPINN/div: aten.div.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.div.Tensor']Jç
+pkg.torch.onnx.fx_nodes%div : [num_users=1] = call_function[target=torch.ops.aten.div.Tensor](args = (%slice_1, %b_nu_scale), kwargs = {})J)
+pkg.torch.onnx.name_scopes['', 'div']JΩ
+pkg.torch.onnx.stack_traceûFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 186, in forward
+    nu_norm = torch.clamp(nu / self.nu_scale, -5.0, 5.0)
+œ
+div
+val_14
+val_16clamp
+node_clamp"ClipJG
+	namespace:: __main__.ConditionedFossenPINN/clamp: aten.clamp.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.clamp.default']Jå
+pkg.torch.onnx.fx_noder%clamp : [num_users=3] = call_function[target=torch.ops.aten.clamp.default](args = (%div, -5.0, 5.0), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'clamp']JΩ
+pkg.torch.onnx.stack_traceûFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 186, in forward
+    nu_norm = torch.clamp(nu / self.nu_scale, -5.0, 5.0)
+ô
+clampabs_1
+node_abs_1"AbsJE
+	namespace8: __main__.ConditionedFossenPINN/abs_1: aten.abs.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.abs.default']JÇ
+pkg.torch.onnx.fx_nodeh%abs_1 : [num_users=1] = call_function[target=torch.ops.aten.abs.default](args = (%clamp,), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'abs_1']J§
+pkg.torch.onnx.stack_traceÖFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 187, in forward
+    nu_abs = torch.abs(nu_norm)
+å
+
+env_params
+val_20
+val_24
+val_11
+val_11slice_2node_slice_2"SliceJH
+	namespace;: __main__.ConditionedFossenPINN/slice_2: aten.slice.TensorJY
+pkg.torch.onnx.class_hierarchy7['__main__.ConditionedFossenPINN', 'aten.slice.Tensor']Jí
+pkg.torch.onnx.fx_nodex%slice_2 : [num_users=1] = call_function[target=torch.ops.aten.slice.Tensor](args = (%env_params, 1, 2, 3), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'slice_2']J÷
+pkg.torch.onnx.stack_trace∑File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 189, in forward
+    rho_ratio = torch.clamp(env_params[:, 2:3] / float(fossen.REF_RHO), 0.9, 1.1)
+€
+slice_2
+val_29div_1
+node_div_1"DivJD
+	namespace7: __main__.ConditionedFossenPINN/div_1: aten.div.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.div.Tensor']Jä
+pkg.torch.onnx.fx_nodep%div_1 : [num_users=1] = call_function[target=torch.ops.aten.div.Tensor](args = (%slice_2, 1025.0), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'div_1']J÷
+pkg.torch.onnx.stack_trace∑File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 189, in forward
+    rho_ratio = torch.clamp(env_params[:, 2:3] / float(fossen.REF_RHO), 0.9, 1.1)
+ı
+div_1
+val_31
+val_33clamp_1node_clamp_1"ClipJI
+	namespace<: __main__.ConditionedFossenPINN/clamp_1: aten.clamp.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.clamp.default']Jè
+pkg.torch.onnx.fx_nodeu%clamp_1 : [num_users=1] = call_function[target=torch.ops.aten.clamp.default](args = (%div_1, 0.9, 1.1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'clamp_1']J÷
+pkg.torch.onnx.stack_trace∑File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 189, in forward
+    rho_ratio = torch.clamp(env_params[:, 2:3] / float(fossen.REF_RHO), 0.9, 1.1)
+ì
+
+env_params
+val_37
+val_11
+val_11
+val_11slice_3node_slice_3"SliceJH
+	namespace;: __main__.ConditionedFossenPINN/slice_3: aten.slice.TensorJY
+pkg.torch.onnx.class_hierarchy7['__main__.ConditionedFossenPINN', 'aten.slice.Tensor']Jí
+pkg.torch.onnx.fx_nodex%slice_3 : [num_users=1] = call_function[target=torch.ops.aten.slice.Tensor](args = (%env_params, 1, 0, 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'slice_3']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+ì
+
+env_params
+val_11
+val_20
+val_11
+val_11slice_4node_slice_4"SliceJH
+	namespace;: __main__.ConditionedFossenPINN/slice_4: aten.slice.TensorJY
+pkg.torch.onnx.class_hierarchy7['__main__.ConditionedFossenPINN', 'aten.slice.Tensor']Jí
+pkg.torch.onnx.fx_nodex%slice_4 : [num_users=1] = call_function[target=torch.ops.aten.slice.Tensor](args = (%env_params, 1, 1, 2), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'slice_4']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+Ç
+slice_3
+val_56
+val_58clamp_2node_clamp_2"ClipJI
+	namespace<: __main__.ConditionedFossenPINN/clamp_2: aten.clamp.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.clamp.default']Jì
+pkg.torch.onnx.fx_nodey%clamp_2 : [num_users=2] = call_function[target=torch.ops.aten.clamp.default](args = (%slice_3, -2.0, 40.0), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'clamp_2']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+Å
+slice_4
+val_60
+val_62clamp_3node_clamp_3"ClipJI
+	namespace<: __main__.ConditionedFossenPINN/clamp_3: aten.clamp.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.clamp.default']Jí
+pkg.torch.onnx.fx_nodex%clamp_3 : [num_users=1] = call_function[target=torch.ops.aten.clamp.default](args = (%slice_4, 0.0, 45.0), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'clamp_3']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+Ÿ
+clamp_2
+val_63mulnode_mul"MulJB
+	namespace5: __main__.ConditionedFossenPINN/mul: aten.mul.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.mul.Tensor']Jâ
+pkg.torch.onnx.fx_nodeo%mul : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%clamp_2, 0.03368), kwargs = {})J)
+pkg.torch.onnx.name_scopes['', 'mul']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+Õ
+mul
+val_64addnode_add"AddJB
+	namespace5: __main__.ConditionedFossenPINN/add: aten.add.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.add.Tensor']JÅ
+pkg.torch.onnx.fx_nodeg%add : [num_users=1] = call_function[target=torch.ops.aten.add.Tensor](args = (%mul, 1.0), kwargs = {})J)
+pkg.torch.onnx.name_scopes['', 'add']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+Â
+clamp_2
+clamp_2mul_1
+node_mul_1"MulJD
+	namespace7: __main__.ConditionedFossenPINN/mul_1: aten.mul.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.mul.Tensor']Jå
+pkg.torch.onnx.fx_noder%mul_1 : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%clamp_2, %clamp_2), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'mul_1']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+‡
+mul_1
+val_65mul_2
+node_mul_2"MulJD
+	namespace7: __main__.ConditionedFossenPINN/mul_2: aten.mul.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.mul.Tensor']Jä
+pkg.torch.onnx.fx_nodep%mul_2 : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%mul_1, 0.000221), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'mul_2']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+Ÿ
+add
+mul_2add_1
+node_add_1"AddJD
+	namespace7: __main__.ConditionedFossenPINN/add_1: aten.add.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.add.Tensor']JÜ
+pkg.torch.onnx.fx_nodel%add_1 : [num_users=1] = call_function[target=torch.ops.aten.add.Tensor](args = (%add, %mul_2), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'add_1']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+á
+add_1
+reciprocalnode_reciprocal"
+ReciprocalJQ
+	namespaceD: __main__.ConditionedFossenPINN/reciprocal: aten.reciprocal.defaultJ_
+pkg.torch.onnx.class_hierarchy=['__main__.ConditionedFossenPINN', 'aten.reciprocal.default']Jé
+pkg.torch.onnx.fx_nodet%reciprocal : [num_users=1] = call_function[target=torch.ops.aten.reciprocal.default](args = (%add_1,), kwargs = {})J0
+pkg.torch.onnx.name_scopes['', 'reciprocal']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+Í
+
+reciprocal
+val_66mul_3
+node_mul_3"MulJD
+	namespace7: __main__.ConditionedFossenPINN/mul_3: aten.mul.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.mul.Tensor']Jè
+pkg.torch.onnx.fx_nodeu%mul_3 : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%reciprocal, 0.001791), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'mul_3']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+‚
+clamp_3
+val_67mul_4
+node_mul_4"MulJD
+	namespace7: __main__.ConditionedFossenPINN/mul_4: aten.mul.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.mul.Tensor']Jä
+pkg.torch.onnx.fx_nodep%mul_4 : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%clamp_3, 0.0014), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'mul_4']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+€
+mul_4
+val_64add_2
+node_add_2"AddJD
+	namespace7: __main__.ConditionedFossenPINN/add_2: aten.add.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.add.Tensor']JÖ
+pkg.torch.onnx.fx_nodek%add_2 : [num_users=1] = call_function[target=torch.ops.aten.add.Tensor](args = (%mul_4, 1.0), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'add_2']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+›
+mul_3
+add_2mul_5
+node_mul_5"MulJD
+	namespace7: __main__.ConditionedFossenPINN/mul_5: aten.mul.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.mul.Tensor']Jà
+pkg.torch.onnx.fx_noden%mul_5 : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%mul_3, %add_2), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'mul_5']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+Ì
+mul_5
+val_68div_2
+node_div_2"DivJD
+	namespace7: __main__.ConditionedFossenPINN/div_2: aten.div.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.div.Tensor']Jó
+pkg.torch.onnx.fx_node}%div_2 : [num_users=1] = call_function[target=torch.ops.aten.div.Tensor](args = (%mul_5, 0.0012082634210653248), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'div_2']J›
+pkg.torch.onnx.stack_traceæFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 190, in forward
+    visc_ratio = _torch_seawater_viscosity_ratio(env_params[:, 0:1], env_params[:, 1:2])
+§
+clamp_1
+val_64subnode_sub"SubJB
+	namespace5: __main__.ConditionedFossenPINN/sub: aten.sub.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.sub.Tensor']JÖ
+pkg.torch.onnx.fx_nodek%sub : [num_users=1] = call_function[target=torch.ops.aten.sub.Tensor](args = (%clamp_1, 1.0), kwargs = {})J)
+pkg.torch.onnx.name_scopes['', 'sub']J¨
+pkg.torch.onnx.stack_traceçFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 192, in forward
+    rho_feat = (rho_ratio - 1.0) * 10.0
+ß
+sub
+val_69mul_6
+node_mul_6"MulJD
+	namespace7: __main__.ConditionedFossenPINN/mul_6: aten.mul.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.mul.Tensor']JÑ
+pkg.torch.onnx.fx_nodej%mul_6 : [num_users=2] = call_function[target=torch.ops.aten.mul.Tensor](args = (%sub, 10.0), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'mul_6']J¨
+pkg.torch.onnx.stack_traceçFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 192, in forward
+    rho_feat = (rho_ratio - 1.0) * 10.0
+£
+div_2
+val_64sub_1
+node_sub_1"SubJD
+	namespace7: __main__.ConditionedFossenPINN/sub_1: aten.sub.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.sub.Tensor']JÖ
+pkg.torch.onnx.fx_nodek%sub_1 : [num_users=2] = call_function[target=torch.ops.aten.sub.Tensor](args = (%div_2, 1.0), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'sub_1']J•
+pkg.torch.onnx.stack_traceÜFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 193, in forward
+    visc_feat = visc_ratio - 1.0
+˘
+clamp
+abs_1
+mul_6
+sub_1catnode_cat"Concat*
+axis†JC
+	namespace6: __main__.ConditionedFossenPINN/cat: aten.cat.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.cat.default']Jù
+pkg.torch.onnx.fx_nodeÇ%cat : [num_users=1] = call_function[target=torch.ops.aten.cat.default](args = ([%clamp, %abs_1, %mul_6, %sub_1], 1), kwargs = {})J)
+pkg.torch.onnx.name_scopes['', 'cat']JÃ
+pkg.torch.onnx.stack_trace≠File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 195, in forward
+    hydro_in = torch.cat([nu_norm, nu_abs, rho_feat, visc_feat], dim=1)
+⁄	
+cat
+hydro_net.0.weight
+hydro_net.0.biaslinearnode_linear"Gemm*
+transA †*
+transB†*
+alpha  Ä?†*
+beta  Ä?†Jß
+	namespaceô: __main__.ConditionedFossenPINN/hydro_net: torch.nn.modules.container.Sequential/hydro_net.0: torch.nn.modules.linear.Linear/linear: aten.linear.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.linear.Linear', 'aten.linear.default']J∞
+pkg.torch.onnx.fx_nodeï%linear : [num_users=1] = call_function[target=torch.ops.aten.linear.default](args = (%cat, %p_hydro_net_0_weight, %p_hydro_net_0_bias), kwargs = {})JH
+pkg.torch.onnx.name_scopes*['', 'hydro_net', 'hydro_net.0', 'linear']JÅ
+pkg.torch.onnx.stack_trace‚File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 196, in forward
+    hydro_out = self.hydro_net(hydro_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\linear.py", line 134, in forward
+    return F.linear(input, self.weight, self.bias)
+Œ
+linearval_70node_Sigmoid_70"SigmoidJ•
+	namespaceó: __main__.ConditionedFossenPINN/hydro_net: torch.nn.modules.container.Sequential/hydro_net.1: torch.nn.modules.activation.SiLU/silu: aten.silu.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.SiLU', 'aten.silu.default']JÉ
+pkg.torch.onnx.fx_nodei%silu : [num_users=1] = call_function[target=torch.ops.aten.silu.default](args = (%linear,), kwargs = {})JF
+pkg.torch.onnx.name_scopes(['', 'hydro_net', 'hydro_net.1', 'silu']JÅ
+pkg.torch.onnx.stack_trace‚File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 196, in forward
+    hydro_out = self.hydro_net(hydro_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\activation.py", line 476, in forward
+    return F.silu(input, inplace=self.inplace)
+ 
+linear
+val_70silu	node_silu"MulJ•
+	namespaceó: __main__.ConditionedFossenPINN/hydro_net: torch.nn.modules.container.Sequential/hydro_net.1: torch.nn.modules.activation.SiLU/silu: aten.silu.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.SiLU', 'aten.silu.default']JÉ
+pkg.torch.onnx.fx_nodei%silu : [num_users=1] = call_function[target=torch.ops.aten.silu.default](args = (%linear,), kwargs = {})JF
+pkg.torch.onnx.name_scopes(['', 'hydro_net', 'hydro_net.1', 'silu']JÅ
+pkg.torch.onnx.stack_trace‚File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 196, in forward
+    hydro_out = self.hydro_net(hydro_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\activation.py", line 476, in forward
+    return F.silu(input, inplace=self.inplace)
+Ê	
+silu
+hydro_net.2.weight
+hydro_net.2.biaslinear_1node_linear_1"Gemm*
+transA †*
+transB†*
+alpha  Ä?†*
+beta  Ä?†J©
+	namespaceõ: __main__.ConditionedFossenPINN/hydro_net: torch.nn.modules.container.Sequential/hydro_net.2: torch.nn.modules.linear.Linear/linear_1: aten.linear.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.linear.Linear', 'aten.linear.default']J≥
+pkg.torch.onnx.fx_nodeò%linear_1 : [num_users=1] = call_function[target=torch.ops.aten.linear.default](args = (%silu, %p_hydro_net_2_weight, %p_hydro_net_2_bias), kwargs = {})JJ
+pkg.torch.onnx.name_scopes,['', 'hydro_net', 'hydro_net.2', 'linear_1']JÅ
+pkg.torch.onnx.stack_trace‚File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 196, in forward
+    hydro_out = self.hydro_net(hydro_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\linear.py", line 134, in forward
+    return F.linear(input, self.weight, self.bias)
+ÿ
+linear_1val_71node_Sigmoid_71"SigmoidJß
+	namespaceô: __main__.ConditionedFossenPINN/hydro_net: torch.nn.modules.container.Sequential/hydro_net.3: torch.nn.modules.activation.SiLU/silu_1: aten.silu.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.SiLU', 'aten.silu.default']Já
+pkg.torch.onnx.fx_nodem%silu_1 : [num_users=1] = call_function[target=torch.ops.aten.silu.default](args = (%linear_1,), kwargs = {})JH
+pkg.torch.onnx.name_scopes*['', 'hydro_net', 'hydro_net.3', 'silu_1']JÅ
+pkg.torch.onnx.stack_trace‚File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 196, in forward
+    hydro_out = self.hydro_net(hydro_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\activation.py", line 476, in forward
+    return F.silu(input, inplace=self.inplace)
+ÿ
+linear_1
+val_71silu_1node_silu_1"MulJß
+	namespaceô: __main__.ConditionedFossenPINN/hydro_net: torch.nn.modules.container.Sequential/hydro_net.3: torch.nn.modules.activation.SiLU/silu_1: aten.silu.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.SiLU', 'aten.silu.default']Já
+pkg.torch.onnx.fx_nodem%silu_1 : [num_users=1] = call_function[target=torch.ops.aten.silu.default](args = (%linear_1,), kwargs = {})JH
+pkg.torch.onnx.name_scopes*['', 'hydro_net', 'hydro_net.3', 'silu_1']JÅ
+pkg.torch.onnx.stack_trace‚File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 196, in forward
+    hydro_out = self.hydro_net(hydro_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\activation.py", line 476, in forward
+    return F.silu(input, inplace=self.inplace)
+Í	
+silu_1
+hydro_net.4.weight
+hydro_net.4.biaslinear_2node_linear_2"Gemm*
+transA †*
+transB†*
+alpha  Ä?†*
+beta  Ä?†J©
+	namespaceõ: __main__.ConditionedFossenPINN/hydro_net: torch.nn.modules.container.Sequential/hydro_net.4: torch.nn.modules.linear.Linear/linear_2: aten.linear.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.linear.Linear', 'aten.linear.default']Jµ
+pkg.torch.onnx.fx_nodeö%linear_2 : [num_users=4] = call_function[target=torch.ops.aten.linear.default](args = (%silu_1, %p_hydro_net_4_weight, %p_hydro_net_4_bias), kwargs = {})JJ
+pkg.torch.onnx.name_scopes,['', 'hydro_net', 'hydro_net.4', 'linear_2']JÅ
+pkg.torch.onnx.stack_trace‚File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 196, in forward
+    hydro_out = self.hydro_net(hydro_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\linear.py", line 134, in forward
+    return F.linear(input, self.weight, self.bias)
+Ü
+linear_2
+val_37
+val_79
+val_11
+val_11slice_5node_slice_5"SliceJH
+	namespace;: __main__.ConditionedFossenPINN/slice_5: aten.slice.TensorJY
+pkg.torch.onnx.class_hierarchy7['__main__.ConditionedFossenPINN', 'aten.slice.Tensor']Jë
+pkg.torch.onnx.fx_nodew%slice_5 : [num_users=1] = call_function[target=torch.ops.aten.slice.Tensor](args = (%linear_2, 1, 0, 36), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'slice_5']J”
+pkg.torch.onnx.stack_trace¥File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 199, in forward
+    L = self.L_base.unsqueeze(0) + 0.02 * hydro_out[:, 0:36].reshape(-1, 6, 6)
+Û
+slice_5
+val_88view	node_view"Reshape*
+	allowzero†JE
+	namespace8: __main__.ConditionedFossenPINN/view: aten.view.defaultJY
+pkg.torch.onnx.class_hierarchy7['__main__.ConditionedFossenPINN', 'aten.view.default']Jè
+pkg.torch.onnx.fx_nodeu%view : [num_users=1] = call_function[target=torch.ops.aten.view.default](args = (%slice_5, [-1, 6, 6]), kwargs = {})J*
+pkg.torch.onnx.name_scopes['', 'view']J”
+pkg.torch.onnx.stack_trace¥File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 199, in forward
+    L = self.L_base.unsqueeze(0) + 0.02 * hydro_out[:, 0:36].reshape(-1, 6, 6)
+–
+view
+val_89mul_7
+node_mul_7"MulJD
+	namespace7: __main__.ConditionedFossenPINN/mul_7: aten.mul.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.mul.Tensor']JÖ
+pkg.torch.onnx.fx_nodek%mul_7 : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%view, 0.02), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'mul_7']J”
+pkg.torch.onnx.stack_trace¥File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 199, in forward
+    L = self.L_base.unsqueeze(0) + 0.02 * hydro_out[:, 0:36].reshape(-1, 6, 6)
+€
+	unsqueeze
+mul_7add_3
+node_add_3"AddJD
+	namespace7: __main__.ConditionedFossenPINN/add_3: aten.add.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.add.Tensor']Jå
+pkg.torch.onnx.fx_noder%add_3 : [num_users=2] = call_function[target=torch.ops.aten.add.Tensor](args = (%unsqueeze, %mul_7), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'add_3']J”
+pkg.torch.onnx.stack_trace¥File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 199, in forward
+    L = self.L_base.unsqueeze(0) + 0.02 * hydro_out[:, 0:36].reshape(-1, 6, 6)
+Í
+add_3	transposenode_transpose"	Transpose*
+perm@ @@†JK
+	namespace>: __main__.ConditionedFossenPINN/transpose: aten.transpose.intJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.transpose.int']Jç
+pkg.torch.onnx.fx_nodes%transpose : [num_users=1] = call_function[target=torch.ops.aten.transpose.int](args = (%add_3, 1, 2), kwargs = {})J/
+pkg.torch.onnx.name_scopes['', 'transpose']Jø
+pkg.torch.onnx.stack_trace†File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 200, in forward
+    M_dyn = torch.matmul(L, L.transpose(1, 2)) + self.eye6
+€
+add_3
+	transposematmulnode_matmul"MatMulJI
+	namespace<: __main__.ConditionedFossenPINN/matmul: aten.matmul.defaultJ[
+pkg.torch.onnx.class_hierarchy9['__main__.ConditionedFossenPINN', 'aten.matmul.default']Jë
+pkg.torch.onnx.fx_nodew%matmul : [num_users=1] = call_function[target=torch.ops.aten.matmul.default](args = (%add_3, %transpose), kwargs = {})J,
+pkg.torch.onnx.name_scopes['', 'matmul']Jø
+pkg.torch.onnx.stack_trace†File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 200, in forward
+    M_dyn = torch.matmul(L, L.transpose(1, 2)) + self.eye6
+¡
+matmul
+eye6M_dyn
+node_add_4"AddJD
+	namespace7: __main__.ConditionedFossenPINN/add_4: aten.add.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.add.Tensor']Jä
+pkg.torch.onnx.fx_nodep%add_4 : [num_users=1] = call_function[target=torch.ops.aten.add.Tensor](args = (%matmul, %b_eye6), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'add_4']Jø
+pkg.torch.onnx.stack_trace†File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 200, in forward
+    M_dyn = torch.matmul(L, L.transpose(1, 2)) + self.eye6
+‡
+linear_2
+val_79
+val_96
+val_11
+val_11slice_6node_slice_6"SliceJH
+	namespace;: __main__.ConditionedFossenPINN/slice_6: aten.slice.TensorJY
+pkg.torch.onnx.class_hierarchy7['__main__.ConditionedFossenPINN', 'aten.slice.Tensor']Jí
+pkg.torch.onnx.fx_nodex%slice_6 : [num_users=1] = call_function[target=torch.ops.aten.slice.Tensor](args = (%linear_2, 1, 36, 39), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'slice_6']J¨
+pkg.torch.onnx.stack_traceçFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 203, in forward
+    p_lin = hydro_out[:, 36:39] * 100.0
+±
+slice_6
+val_101mul_8
+node_mul_8"MulJD
+	namespace7: __main__.ConditionedFossenPINN/mul_8: aten.mul.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.mul.Tensor']Jâ
+pkg.torch.onnx.fx_nodeo%mul_8 : [num_users=4] = call_function[target=torch.ops.aten.mul.Tensor](args = (%slice_6, 100.0), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'mul_8']J¨
+pkg.torch.onnx.stack_traceçFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 203, in forward
+    p_lin = hydro_out[:, 36:39] * 100.0
+·
+linear_2
+val_96
+val_108
+val_11
+val_11slice_7node_slice_7"SliceJH
+	namespace;: __main__.ConditionedFossenPINN/slice_7: aten.slice.TensorJY
+pkg.torch.onnx.class_hierarchy7['__main__.ConditionedFossenPINN', 'aten.slice.Tensor']Jí
+pkg.torch.onnx.fx_nodex%slice_7 : [num_users=1] = call_function[target=torch.ops.aten.slice.Tensor](args = (%linear_2, 1, 39, 42), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'slice_7']J¨
+pkg.torch.onnx.stack_traceçFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 204, in forward
+    pi_ang = hydro_out[:, 39:42] * 10.0
+Ø
+slice_7
+val_69mul_9
+node_mul_9"MulJD
+	namespace7: __main__.ConditionedFossenPINN/mul_9: aten.mul.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.mul.Tensor']Jà
+pkg.torch.onnx.fx_noden%mul_9 : [num_users=4] = call_function[target=torch.ops.aten.mul.Tensor](args = (%slice_7, 10.0), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'mul_9']J¨
+pkg.torch.onnx.stack_traceçFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 204, in forward
+    pi_ang = hydro_out[:, 39:42] * 10.0
+≈
+mul_8
+val_34select_1node_select_1"Gather*
+axis†JG
+	namespace:: __main__.ConditionedFossenPINN/select_1: aten.select.intJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.select.int']Jâ
+pkg.torch.onnx.fx_nodeo%select_1 : [num_users=2] = call_function[target=torch.ops.aten.select.int](args = (%mul_8, 1, 0), kwargs = {})J.
+pkg.torch.onnx.name_scopes['', 'select_1']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+ƒ
+mul_8
+val_8select_2node_select_2"Gather*
+axis†JG
+	namespace:: __main__.ConditionedFossenPINN/select_2: aten.select.intJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.select.int']Jâ
+pkg.torch.onnx.fx_nodeo%select_2 : [num_users=2] = call_function[target=torch.ops.aten.select.int](args = (%mul_8, 1, 1), kwargs = {})J.
+pkg.torch.onnx.name_scopes['', 'select_2']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+≈
+mul_8
+val_17select_3node_select_3"Gather*
+axis†JG
+	namespace:: __main__.ConditionedFossenPINN/select_3: aten.select.intJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.select.int']Jâ
+pkg.torch.onnx.fx_nodeo%select_3 : [num_users=2] = call_function[target=torch.ops.aten.select.int](args = (%mul_8, 1, 2), kwargs = {})J.
+pkg.torch.onnx.name_scopes['', 'select_3']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+ò
+select_3negnode_neg"NegJC
+	namespace6: __main__.ConditionedFossenPINN/neg: aten.neg.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.neg.default']JÉ
+pkg.torch.onnx.fx_nodei%neg : [num_users=1] = call_function[target=torch.ops.aten.neg.default](args = (%select_3,), kwargs = {})J)
+pkg.torch.onnx.name_scopes['', 'neg']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+”
+neg
+val_11val_118node_Unsqueeze_118"	UnsqueezeJG
+	namespace:: __main__.ConditionedFossenPINN/stack: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']Jü
+pkg.torch.onnx.fx_nodeÑ%stack : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%zeros_like, %neg, %select_2], 1), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'stack']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+ÿ
+select_2
+val_11val_120node_Unsqueeze_120"	UnsqueezeJG
+	namespace:: __main__.ConditionedFossenPINN/stack: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']Jü
+pkg.torch.onnx.fx_nodeÑ%stack : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%zeros_like, %neg, %select_2], 1), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'stack']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+·
+val_116
+val_118
+val_120stack
+node_stack"Concat*
+axis†JG
+	namespace:: __main__.ConditionedFossenPINN/stack: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']Jü
+pkg.torch.onnx.fx_nodeÑ%stack : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%zeros_like, %neg, %select_2], 1), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'stack']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+¢
+select_1neg_1
+node_neg_1"NegJE
+	namespace8: __main__.ConditionedFossenPINN/neg_1: aten.neg.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.neg.default']JÖ
+pkg.torch.onnx.fx_nodek%neg_1 : [num_users=1] = call_function[target=torch.ops.aten.neg.default](args = (%select_1,), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'neg_1']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+‡
+select_3
+val_11val_122node_Unsqueeze_122"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_1: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J£
+pkg.torch.onnx.fx_nodeà%stack_1 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%select_3, %zeros_like, %neg_1], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_1']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+›
+neg_1
+val_11val_126node_Unsqueeze_126"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_1: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J£
+pkg.torch.onnx.fx_nodeà%stack_1 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%select_3, %zeros_like, %neg_1], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_1']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+Ì
+val_122
+val_116
+val_126stack_1node_stack_1"Concat*
+axis†JI
+	namespace<: __main__.ConditionedFossenPINN/stack_1: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J£
+pkg.torch.onnx.fx_nodeà%stack_1 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%select_3, %zeros_like, %neg_1], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_1']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+¢
+select_2neg_2
+node_neg_2"NegJE
+	namespace8: __main__.ConditionedFossenPINN/neg_2: aten.neg.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.neg.default']JÖ
+pkg.torch.onnx.fx_nodek%neg_2 : [num_users=1] = call_function[target=torch.ops.aten.neg.default](args = (%select_2,), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'neg_2']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+›
+neg_2
+val_11val_128node_Unsqueeze_128"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_2: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J£
+pkg.torch.onnx.fx_nodeà%stack_2 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%neg_2, %select_1, %zeros_like], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_2']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+‡
+select_1
+val_11val_130node_Unsqueeze_130"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_2: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J£
+pkg.torch.onnx.fx_nodeà%stack_2 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%neg_2, %select_1, %zeros_like], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_2']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+Ì
+val_128
+val_130
+val_116stack_2node_stack_2"Concat*
+axis†JI
+	namespace<: __main__.ConditionedFossenPINN/stack_2: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J£
+pkg.torch.onnx.fx_nodeà%stack_2 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%neg_2, %select_1, %zeros_like], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_2']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+Ÿ
+stack
+val_11val_134node_Unsqueeze_134"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_3: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']Jü
+pkg.torch.onnx.fx_nodeÑ%stack_3 : [num_users=2] = call_function[target=torch.ops.aten.stack.default](args = ([%stack, %stack_1, %stack_2], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_3']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+€
+stack_1
+val_11val_136node_Unsqueeze_136"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_3: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']Jü
+pkg.torch.onnx.fx_nodeÑ%stack_3 : [num_users=2] = call_function[target=torch.ops.aten.stack.default](args = ([%stack, %stack_1, %stack_2], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_3']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+€
+stack_2
+val_11val_138node_Unsqueeze_138"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_3: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']Jü
+pkg.torch.onnx.fx_nodeÑ%stack_3 : [num_users=2] = call_function[target=torch.ops.aten.stack.default](args = ([%stack, %stack_1, %stack_2], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_3']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+È
+val_134
+val_136
+val_138stack_3node_stack_3"Concat*
+axis†JI
+	namespace<: __main__.ConditionedFossenPINN/stack_3: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']Jü
+pkg.torch.onnx.fx_nodeÑ%stack_3 : [num_users=2] = call_function[target=torch.ops.aten.stack.default](args = ([%stack, %stack_1, %stack_2], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_3']Jß
+pkg.torch.onnx.stack_traceàFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 205, in forward
+    S_p = _torch_skew_batch(p_lin)
+«
+mul_9
+val_34select_5node_select_5"Gather*
+axis†JG
+	namespace:: __main__.ConditionedFossenPINN/select_5: aten.select.intJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.select.int']Jâ
+pkg.torch.onnx.fx_nodeo%select_5 : [num_users=2] = call_function[target=torch.ops.aten.select.int](args = (%mul_9, 1, 0), kwargs = {})J.
+pkg.torch.onnx.name_scopes['', 'select_5']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+∆
+mul_9
+val_8select_6node_select_6"Gather*
+axis†JG
+	namespace:: __main__.ConditionedFossenPINN/select_6: aten.select.intJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.select.int']Jâ
+pkg.torch.onnx.fx_nodeo%select_6 : [num_users=2] = call_function[target=torch.ops.aten.select.int](args = (%mul_9, 1, 1), kwargs = {})J.
+pkg.torch.onnx.name_scopes['', 'select_6']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+«
+mul_9
+val_17select_7node_select_7"Gather*
+axis†JG
+	namespace:: __main__.ConditionedFossenPINN/select_7: aten.select.intJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.select.int']Jâ
+pkg.torch.onnx.fx_nodeo%select_7 : [num_users=2] = call_function[target=torch.ops.aten.select.int](args = (%mul_9, 1, 2), kwargs = {})J.
+pkg.torch.onnx.name_scopes['', 'select_7']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+§
+select_7neg_3
+node_neg_3"NegJE
+	namespace8: __main__.ConditionedFossenPINN/neg_3: aten.neg.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.neg.default']JÖ
+pkg.torch.onnx.fx_nodek%neg_3 : [num_users=1] = call_function[target=torch.ops.aten.neg.default](args = (%select_7,), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'neg_3']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+·
+neg_3
+val_11val_144node_Unsqueeze_144"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_4: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J•
+pkg.torch.onnx.fx_nodeä%stack_4 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%zeros_like_1, %neg_3, %select_6], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_4']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+‰
+select_6
+val_11val_146node_Unsqueeze_146"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_4: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J•
+pkg.torch.onnx.fx_nodeä%stack_4 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%zeros_like_1, %neg_3, %select_6], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_4']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+Ò
+val_116
+val_144
+val_146stack_4node_stack_4"Concat*
+axis†JI
+	namespace<: __main__.ConditionedFossenPINN/stack_4: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J•
+pkg.torch.onnx.fx_nodeä%stack_4 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%zeros_like_1, %neg_3, %select_6], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_4']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+§
+select_5neg_4
+node_neg_4"NegJE
+	namespace8: __main__.ConditionedFossenPINN/neg_4: aten.neg.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.neg.default']JÖ
+pkg.torch.onnx.fx_nodek%neg_4 : [num_users=1] = call_function[target=torch.ops.aten.neg.default](args = (%select_5,), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'neg_4']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+‰
+select_7
+val_11val_148node_Unsqueeze_148"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_5: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J•
+pkg.torch.onnx.fx_nodeä%stack_5 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%select_7, %zeros_like_1, %neg_4], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_5']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+·
+neg_4
+val_11val_152node_Unsqueeze_152"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_5: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J•
+pkg.torch.onnx.fx_nodeä%stack_5 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%select_7, %zeros_like_1, %neg_4], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_5']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+Ò
+val_148
+val_116
+val_152stack_5node_stack_5"Concat*
+axis†JI
+	namespace<: __main__.ConditionedFossenPINN/stack_5: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J•
+pkg.torch.onnx.fx_nodeä%stack_5 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%select_7, %zeros_like_1, %neg_4], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_5']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+§
+select_6neg_5
+node_neg_5"NegJE
+	namespace8: __main__.ConditionedFossenPINN/neg_5: aten.neg.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.neg.default']JÖ
+pkg.torch.onnx.fx_nodek%neg_5 : [num_users=1] = call_function[target=torch.ops.aten.neg.default](args = (%select_6,), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'neg_5']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+·
+neg_5
+val_11val_154node_Unsqueeze_154"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_6: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J•
+pkg.torch.onnx.fx_nodeä%stack_6 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%neg_5, %select_5, %zeros_like_1], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_6']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+‰
+select_5
+val_11val_156node_Unsqueeze_156"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_6: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J•
+pkg.torch.onnx.fx_nodeä%stack_6 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%neg_5, %select_5, %zeros_like_1], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_6']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+Ò
+val_154
+val_156
+val_116stack_6node_stack_6"Concat*
+axis†JI
+	namespace<: __main__.ConditionedFossenPINN/stack_6: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J•
+pkg.torch.onnx.fx_nodeä%stack_6 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%neg_5, %select_5, %zeros_like_1], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_6']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+ﬂ
+stack_4
+val_11val_160node_Unsqueeze_160"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_7: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J°
+pkg.torch.onnx.fx_nodeÜ%stack_7 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%stack_4, %stack_5, %stack_6], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_7']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+ﬂ
+stack_5
+val_11val_162node_Unsqueeze_162"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_7: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J°
+pkg.torch.onnx.fx_nodeÜ%stack_7 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%stack_4, %stack_5, %stack_6], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_7']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+ﬂ
+stack_6
+val_11val_164node_Unsqueeze_164"	UnsqueezeJI
+	namespace<: __main__.ConditionedFossenPINN/stack_7: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J°
+pkg.torch.onnx.fx_nodeÜ%stack_7 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%stack_4, %stack_5, %stack_6], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_7']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+Ì
+val_160
+val_162
+val_164stack_7node_stack_7"Concat*
+axis†JI
+	namespace<: __main__.ConditionedFossenPINN/stack_7: aten.stack.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.stack.default']J°
+pkg.torch.onnx.fx_nodeÜ%stack_7 : [num_users=1] = call_function[target=torch.ops.aten.stack.default](args = ([%stack_4, %stack_5, %stack_6], 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'stack_7']J©
+pkg.torch.onnx.stack_traceäFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 206, in forward
+    S_pi = _torch_skew_batch(pi_ang)
+œ
+stack_3neg_6
+node_neg_6"NegJE
+	namespace8: __main__.ConditionedFossenPINN/neg_6: aten.neg.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.neg.default']JÑ
+pkg.torch.onnx.fx_nodej%neg_6 : [num_users=1] = call_function[target=torch.ops.aten.neg.default](args = (%stack_3,), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'neg_6']J÷
+pkg.torch.onnx.stack_trace∑File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 207, in forward
+    top = torch.cat([self.zeros33.expand(state_x.shape[0], -1, -1), -S_p], dim=2)
+
+expand
+neg_6cat_1
+node_cat_1"Concat*
+axis†JE
+	namespace8: __main__.ConditionedFossenPINN/cat_1: aten.cat.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.cat.default']Jè
+pkg.torch.onnx.fx_nodeu%cat_1 : [num_users=1] = call_function[target=torch.ops.aten.cat.default](args = ([%expand, %neg_6], 2), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'cat_1']J÷
+pkg.torch.onnx.stack_trace∑File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 207, in forward
+    top = torch.cat([self.zeros33.expand(state_x.shape[0], -1, -1), -S_p], dim=2)
+ß
+stack_7neg_8
+node_neg_8"NegJE
+	namespace8: __main__.ConditionedFossenPINN/neg_8: aten.neg.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.neg.default']JÑ
+pkg.torch.onnx.fx_nodej%neg_8 : [num_users=1] = call_function[target=torch.ops.aten.neg.default](args = (%stack_7,), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'neg_8']JÆ
+pkg.torch.onnx.stack_traceèFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 208, in forward
+    bot = torch.cat([-S_p, -S_pi], dim=2)
+∆
+neg_6
+neg_8cat_2
+node_cat_2"Concat*
+axis†JE
+	namespace8: __main__.ConditionedFossenPINN/cat_2: aten.cat.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.cat.default']Jé
+pkg.torch.onnx.fx_nodet%cat_2 : [num_users=1] = call_function[target=torch.ops.aten.cat.default](args = ([%neg_7, %neg_8], 2), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'cat_2']JÆ
+pkg.torch.onnx.stack_traceèFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 208, in forward
+    bot = torch.cat([-S_p, -S_pi], dim=2)
+≈
+cat_1
+cat_2C_dyn
+node_cat_3"Concat*
+axis†JE
+	namespace8: __main__.ConditionedFossenPINN/cat_3: aten.cat.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.cat.default']Jé
+pkg.torch.onnx.fx_nodet%cat_3 : [num_users=1] = call_function[target=torch.ops.aten.cat.default](args = ([%cat_1, %cat_2], 1), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'cat_3']J≠
+pkg.torch.onnx.stack_traceéFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 209, in forward
+    C_dyn = torch.cat([top, bot], dim=1)
+¯
+linear_2
+val_108
+val_176
+val_11
+val_11slice_8node_slice_8"SliceJH
+	namespace;: __main__.ConditionedFossenPINN/slice_8: aten.slice.TensorJY
+pkg.torch.onnx.class_hierarchy7['__main__.ConditionedFossenPINN', 'aten.slice.Tensor']Jí
+pkg.torch.onnx.fx_nodex%slice_8 : [num_users=1] = call_function[target=torch.ops.aten.slice.Tensor](args = (%linear_2, 1, 42, 48), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'slice_8']J¬
+pkg.torch.onnx.stack_trace£File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 212, in forward
+    d_diag = self.softplus(hydro_out[:, 42:48]) * 25.0 + 0.05
+˚
+slice_8tmpn3"SoftplusJ|
+	namespaceo: __main__.ConditionedFossenPINN/softplus: torch.nn.modules.activation.Softplus/softplus: aten.softplus.defaultJÖ
+pkg.torch.onnx.class_hierarchyc['__main__.ConditionedFossenPINN', 'torch.nn.modules.activation.Softplus', 'aten.softplus.default']Jñ
+pkg.torch.onnx.fx_node|%softplus : [num_users=1] = call_function[target=torch.ops.aten.softplus.default](args = (%slice_8, 1.0, 20.0), kwargs = {})J:
+pkg.torch.onnx.name_scopes['', 'softplus', 'softplus']JÅ
+pkg.torch.onnx.stack_trace‚File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 212, in forward
+    d_diag = self.softplus(hydro_out[:, 42:48]) * 25.0 + 0.05
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\activation.py", line 1001, in forward
+    return F.softplus(input, self.beta, self.threshold)
+å
+slice_8
+threshold_casttmp_1n9"GreaterJ|
+	namespaceo: __main__.ConditionedFossenPINN/softplus: torch.nn.modules.activation.Softplus/softplus: aten.softplus.defaultJÖ
+pkg.torch.onnx.class_hierarchyc['__main__.ConditionedFossenPINN', 'torch.nn.modules.activation.Softplus', 'aten.softplus.default']Jñ
+pkg.torch.onnx.fx_node|%softplus : [num_users=1] = call_function[target=torch.ops.aten.softplus.default](args = (%slice_8, 1.0, 20.0), kwargs = {})J:
+pkg.torch.onnx.name_scopes['', 'softplus', 'softplus']JÅ
+pkg.torch.onnx.stack_trace‚File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 212, in forward
+    d_diag = self.softplus(hydro_out[:, 42:48]) * 25.0 + 0.05
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\activation.py", line 1001, in forward
+    return F.softplus(input, self.beta, self.threshold)
+ä
+tmp_1
+slice_8
+tmpsoftplusn10"WhereJ|
+	namespaceo: __main__.ConditionedFossenPINN/softplus: torch.nn.modules.activation.Softplus/softplus: aten.softplus.defaultJÖ
+pkg.torch.onnx.class_hierarchyc['__main__.ConditionedFossenPINN', 'torch.nn.modules.activation.Softplus', 'aten.softplus.default']Jñ
+pkg.torch.onnx.fx_node|%softplus : [num_users=1] = call_function[target=torch.ops.aten.softplus.default](args = (%slice_8, 1.0, 20.0), kwargs = {})J:
+pkg.torch.onnx.name_scopes['', 'softplus', 'softplus']JÅ
+pkg.torch.onnx.stack_trace‚File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 212, in forward
+    d_diag = self.softplus(hydro_out[:, 42:48]) * 25.0 + 0.05
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\activation.py", line 1001, in forward
+    return F.softplus(input, self.beta, self.threshold)
+Õ
+softplus
+val_181mul_10node_mul_10"MulJE
+	namespace8: __main__.ConditionedFossenPINN/mul_10: aten.mul.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.mul.Tensor']Jä
+pkg.torch.onnx.fx_nodep%mul_10 : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%softplus, 25.0), kwargs = {})J,
+pkg.torch.onnx.name_scopes['', 'mul_10']J¬
+pkg.torch.onnx.stack_trace£File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 212, in forward
+    d_diag = self.softplus(hydro_out[:, 42:48]) * 25.0 + 0.05
+ƒ
+mul_10
+val_182add_5
+node_add_5"AddJD
+	namespace7: __main__.ConditionedFossenPINN/add_5: aten.add.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.add.Tensor']Já
+pkg.torch.onnx.fx_nodem%add_5 : [num_users=1] = call_function[target=torch.ops.aten.add.Tensor](args = (%mul_10, 0.05), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'add_5']J¬
+pkg.torch.onnx.stack_trace£File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 212, in forward
+    d_diag = self.softplus(hydro_out[:, 42:48]) * 25.0 + 0.05
+Í
+add_5
+val_20unsqueeze_1node_unsqueeze_1"	UnsqueezeJQ
+	namespaceD: __main__.ConditionedFossenPINN/unsqueeze_1: aten.unsqueeze.defaultJ^
+pkg.torch.onnx.class_hierarchy<['__main__.ConditionedFossenPINN', 'aten.unsqueeze.default']Jê
+pkg.torch.onnx.fx_nodev%unsqueeze_1 : [num_users=1] = call_function[target=torch.ops.aten.unsqueeze.default](args = (%add_5, 2), kwargs = {})J1
+pkg.torch.onnx.name_scopes['', 'unsqueeze_1']Jµ
+pkg.torch.onnx.stack_traceñFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 213, in forward
+    D_dyn = self.diag_eye6 * d_diag.unsqueeze(2)
+œ
+	diag_eye6
+unsqueeze_1D_dynnode_mul_11"MulJE
+	namespace8: __main__.ConditionedFossenPINN/mul_11: aten.mul.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.mul.Tensor']Jï
+pkg.torch.onnx.fx_node{%mul_11 : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%b_diag_eye6, %unsqueeze_1), kwargs = {})J,
+pkg.torch.onnx.name_scopes['', 'mul_11']Jµ
+pkg.torch.onnx.stack_traceñFile "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 213, in forward
+    D_dyn = self.diag_eye6 * d_diag.unsqueeze(2)
+‹
+	control_u
+u_meansub_2
+node_sub_2"SubJD
+	namespace7: __main__.ConditionedFossenPINN/sub_2: aten.sub.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.sub.Tensor']Jè
+pkg.torch.onnx.fx_nodeu%sub_2 : [num_users=1] = call_function[target=torch.ops.aten.sub.Tensor](args = (%control_u, %b_u_mean), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'sub_2']J–
+pkg.torch.onnx.stack_trace±File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 216, in forward
+    u_norm = torch.clamp((control_u - self.u_mean) / self.u_std, -5.0, 5.0)
+“
+sub_2
+u_stddiv_3
+node_div_3"DivJD
+	namespace7: __main__.ConditionedFossenPINN/div_3: aten.div.TensorJW
+pkg.torch.onnx.class_hierarchy5['__main__.ConditionedFossenPINN', 'aten.div.Tensor']Jä
+pkg.torch.onnx.fx_nodep%div_3 : [num_users=1] = call_function[target=torch.ops.aten.div.Tensor](args = (%sub_2, %b_u_std), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'div_3']J–
+pkg.torch.onnx.stack_trace±File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 216, in forward
+    u_norm = torch.clamp((control_u - self.u_mean) / self.u_std, -5.0, 5.0)
+
+div_3
+val_14
+val_16clamp_4node_clamp_4"ClipJI
+	namespace<: __main__.ConditionedFossenPINN/clamp_4: aten.clamp.defaultJZ
+pkg.torch.onnx.class_hierarchy8['__main__.ConditionedFossenPINN', 'aten.clamp.default']Jê
+pkg.torch.onnx.fx_nodev%clamp_4 : [num_users=1] = call_function[target=torch.ops.aten.clamp.default](args = (%div_3, -5.0, 5.0), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'clamp_4']J–
+pkg.torch.onnx.stack_trace±File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 216, in forward
+    u_norm = torch.clamp((control_u - self.u_mean) / self.u_std, -5.0, 5.0)
+Ü
+clamp
+clamp_4
+mul_6
+sub_1cat_4
+node_cat_4"Concat*
+axis†JE
+	namespace8: __main__.ConditionedFossenPINN/cat_4: aten.cat.defaultJX
+pkg.torch.onnx.class_hierarchy6['__main__.ConditionedFossenPINN', 'aten.cat.default']J°
+pkg.torch.onnx.fx_nodeÜ%cat_4 : [num_users=1] = call_function[target=torch.ops.aten.cat.default](args = ([%clamp, %clamp_4, %mul_6, %sub_1], 1), kwargs = {})J+
+pkg.torch.onnx.name_scopes['', 'cat_4']JÀ
+pkg.torch.onnx.stack_trace¨File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 217, in forward
+    nndo_in = torch.cat([nu_norm, u_norm, rho_feat, visc_feat], dim=1)
+ﬁ	
+cat_4
+nndo_net.0.weight
+nndo_net.0.biaslinear_3node_linear_3"Gemm*
+transA †*
+transB†*
+alpha  Ä?†*
+beta  Ä?†Jß
+	namespaceô: __main__.ConditionedFossenPINN/nndo_net: torch.nn.modules.container.Sequential/nndo_net.0: torch.nn.modules.linear.Linear/linear_3: aten.linear.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.linear.Linear', 'aten.linear.default']J≤
+pkg.torch.onnx.fx_nodeó%linear_3 : [num_users=1] = call_function[target=torch.ops.aten.linear.default](args = (%cat_4, %p_nndo_net_0_weight, %p_nndo_net_0_bias), kwargs = {})JH
+pkg.torch.onnx.name_scopes*['', 'nndo_net', 'nndo_net.0', 'linear_3']Jˇ
+pkg.torch.onnx.stack_trace‡File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 218, in forward
+    tau_d_hat = self.nndo_net(nndo_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\linear.py", line 134, in forward
+    return F.linear(input, self.weight, self.bias)
+‘
+linear_3val_186node_Sigmoid_186"SigmoidJ•
+	namespaceó: __main__.ConditionedFossenPINN/nndo_net: torch.nn.modules.container.Sequential/nndo_net.1: torch.nn.modules.activation.SiLU/silu_2: aten.silu.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.SiLU', 'aten.silu.default']Já
+pkg.torch.onnx.fx_nodem%silu_2 : [num_users=1] = call_function[target=torch.ops.aten.silu.default](args = (%linear_3,), kwargs = {})JF
+pkg.torch.onnx.name_scopes(['', 'nndo_net', 'nndo_net.1', 'silu_2']Jˇ
+pkg.torch.onnx.stack_trace‡File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 218, in forward
+    tau_d_hat = self.nndo_net(nndo_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\activation.py", line 476, in forward
+    return F.silu(input, inplace=self.inplace)
+”
+linear_3
+val_186silu_2node_silu_2"MulJ•
+	namespaceó: __main__.ConditionedFossenPINN/nndo_net: torch.nn.modules.container.Sequential/nndo_net.1: torch.nn.modules.activation.SiLU/silu_2: aten.silu.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.SiLU', 'aten.silu.default']Já
+pkg.torch.onnx.fx_nodem%silu_2 : [num_users=1] = call_function[target=torch.ops.aten.silu.default](args = (%linear_3,), kwargs = {})JF
+pkg.torch.onnx.name_scopes(['', 'nndo_net', 'nndo_net.1', 'silu_2']Jˇ
+pkg.torch.onnx.stack_trace‡File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 218, in forward
+    tau_d_hat = self.nndo_net(nndo_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\activation.py", line 476, in forward
+    return F.silu(input, inplace=self.inplace)
+‡	
+silu_2
+nndo_net.2.weight
+nndo_net.2.biaslinear_4node_linear_4"Gemm*
+transA †*
+transB†*
+alpha  Ä?†*
+beta  Ä?†Jß
+	namespaceô: __main__.ConditionedFossenPINN/nndo_net: torch.nn.modules.container.Sequential/nndo_net.2: torch.nn.modules.linear.Linear/linear_4: aten.linear.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.linear.Linear', 'aten.linear.default']J≥
+pkg.torch.onnx.fx_nodeò%linear_4 : [num_users=1] = call_function[target=torch.ops.aten.linear.default](args = (%silu_2, %p_nndo_net_2_weight, %p_nndo_net_2_bias), kwargs = {})JH
+pkg.torch.onnx.name_scopes*['', 'nndo_net', 'nndo_net.2', 'linear_4']Jˇ
+pkg.torch.onnx.stack_trace‡File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 218, in forward
+    tau_d_hat = self.nndo_net(nndo_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\linear.py", line 134, in forward
+    return F.linear(input, self.weight, self.bias)
+‘
+linear_4val_187node_Sigmoid_187"SigmoidJ•
+	namespaceó: __main__.ConditionedFossenPINN/nndo_net: torch.nn.modules.container.Sequential/nndo_net.3: torch.nn.modules.activation.SiLU/silu_3: aten.silu.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.SiLU', 'aten.silu.default']Já
+pkg.torch.onnx.fx_nodem%silu_3 : [num_users=1] = call_function[target=torch.ops.aten.silu.default](args = (%linear_4,), kwargs = {})JF
+pkg.torch.onnx.name_scopes(['', 'nndo_net', 'nndo_net.3', 'silu_3']Jˇ
+pkg.torch.onnx.stack_trace‡File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 218, in forward
+    tau_d_hat = self.nndo_net(nndo_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\activation.py", line 476, in forward
+    return F.silu(input, inplace=self.inplace)
+”
+linear_4
+val_187silu_3node_silu_3"MulJ•
+	namespaceó: __main__.ConditionedFossenPINN/nndo_net: torch.nn.modules.container.Sequential/nndo_net.3: torch.nn.modules.activation.SiLU/silu_3: aten.silu.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.SiLU', 'aten.silu.default']Já
+pkg.torch.onnx.fx_nodem%silu_3 : [num_users=1] = call_function[target=torch.ops.aten.silu.default](args = (%linear_4,), kwargs = {})JF
+pkg.torch.onnx.name_scopes(['', 'nndo_net', 'nndo_net.3', 'silu_3']Jˇ
+pkg.torch.onnx.stack_trace‡File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 218, in forward
+    tau_d_hat = self.nndo_net(nndo_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\activation.py", line 476, in forward
+    return F.silu(input, inplace=self.inplace)
+·	
+silu_3
+nndo_net.4.weight
+nndo_net.4.bias	tau_d_hatnode_linear_5"Gemm*
+transA †*
+transB†*
+alpha  Ä?†*
+beta  Ä?†Jß
+	namespaceô: __main__.ConditionedFossenPINN/nndo_net: torch.nn.modules.container.Sequential/nndo_net.4: torch.nn.modules.linear.Linear/linear_5: aten.linear.defaultJß
+pkg.torch.onnx.class_hierarchyÑ['__main__.ConditionedFossenPINN', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.linear.Linear', 'aten.linear.default']J≥
+pkg.torch.onnx.fx_nodeò%linear_5 : [num_users=1] = call_function[target=torch.ops.aten.linear.default](args = (%silu_3, %p_nndo_net_4_weight, %p_nndo_net_4_bias), kwargs = {})JH
+pkg.torch.onnx.name_scopes*['', 'nndo_net', 'nndo_net.4', 'linear_5']Jˇ
+pkg.torch.onnx.stack_trace‡File "C:\Users\KIIT\Desktop\ML JUPYTER\project decoy\train_conditioned_pinn.py", line 218, in forward
+    tau_d_hat = self.nndo_net(nndo_in)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\KIIT\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\nn\modules\linear.py", line 134, in forward
+    return F.linear(input, self.weight, self.bias)
+main_graph*^ÄBhydro_net.0.biasj'
+locationsota_pinn_nndo_v2.onnx.dataj
+offset0j
+length512p*`ÄBhydro_net.2.biasj'
+locationsota_pinn_nndo_v2.onnx.dataj
+offset512j
+length512p*Ÿ0Bhydro_net.4.biasJ¿ !?»ØßΩíÀd=˚¡‹<∆FﬂªesêΩ6êâΩãm?=≥˘ìΩ8_W=Ewè=ˆDt=tÍ°Ωˆ*D?…# =ÚæSΩXTR=jˇ<:˙.Ω¡_∏;âcãæ:=Æ=W>zΩ∆{ÀªrNöºUW≈º™·º¡˝¥æ”‰DΩ`4äΩ≈.v=|πëΩèÈT=Ä‰N=Ω◊ÇæÈ6Ωãï=≤ËÑªul<(Ú7º^≤T=°äΩW~=Í£$>ﬁ—ΩÀ¥%æJÀ˜Ω*d@Bnndo_net.0.weightj'
+locationsota_pinn_nndo_v2.onnx.dataj
+offset2560j
+length3584p*ò@Bnndo_net.0.biasJÄrŸÕ>”çx>|™ædq>ﬁ# =sô>°Åã>–{?Ä˚Ü=ùYkæç ª>%?‘ÄS>W€ >·º "‹ΩÕøs>é¶<>v∑>À]ΩP@>˛Û¡æ\]w>ê˚=c˚⁄>)∏‡>e2=-R!>˘ëØ==Aw>K‘¢Ω+•v>∆?œt ?M.õ>ˆ4>-QóæÏ∑Å>&Â?+ƒ >‚∂æm¥>
+4%æÓÄâΩ§ˇ!>:¡>˚„Áæ3„÷Ω¥¨‚>ƒ“.?F?ÈÕ6æ»?ˇSëΩˇëº>d3x>!Aæó,™>5›væ’>.ØOæñ‘ævVæ+§!Ω*ò@Bnndo_net.2.biasJÄèCÕΩØ(ï>„V†>µW>ÒÕ>nÚΩ√ü”º‘Q∞>Éz¬>Âü>>S01>≥{h<˘:æcW)>‰∞q>"Q>:ü <K£"ºU6æ‹9ƒ<ˆ∆3>€_æ[]C>6ç>ê»&>o)>åR<ÀôO<Dæn>ÏÌ>Æ◊>5 ¨= ]Ì<‚ÍWæ.=_+£>T∫˚=∆çü=ﬂÑ€=$»Bæ∂Ü<∑[Æ>®Ωô>+Ú…Ω40x>
+rY=ã∫Ω˘∆>Â¶ê=˙>>•‡n>b∆˘=(òS>î¯?âÀê>[$í>ú]>é+'=+>ûòΩ«T`>«ú7=W≥)>≤xª>*d@Bnndo_net.4.weightj'
+locationsota_pinn_nndo_v2.onnx.dataj
+offset1024j
+length1536p*/Bnndo_net.4.biasJ‰∑£Ω!ûΩD◊Q=àΩ=s~K>Ee˛=*(Bnu_scaleJO§©>m7?  Ä>s^±>D6¡>¯ñx?*&Bu_meanJÚAD 0@CDóº»<ÁFû;>£ÿ;*%Bu_stdJŸ/ADî˚+BÏfá>dà>˛ÓÑ>‚Ü>*°Beye6JêoÉ:                        oÉ:                        oÉ:                        oÉ:                        oÉ:                        oÉ:*¶B	diag_eye6Jê  Ä?                          Ä?                          Ä?                          Ä?                          Ä?                          Ä?*fÄBhydro_net.0.weightj'
+locationsota_pinn_nndo_v2.onnx.dataj
+offset6144j
+length7168p*iÄÄBhydro_net.2.weightj'
+locationsota_pinn_nndo_v2.onnx.dataj
+offset54272j
+length65536p*h0ÄBhydro_net.4.weightj'
+locationsota_pinn_nndo_v2.onnx.dataj
+offset29696j
+length24576p*f@@Bnndo_net.2.weightj'
+locationsota_pinn_nndo_v2.onnx.dataj
+offset13312j
+length16384p*Bval_3J       *Bval_7J       *Bval_11J       *Bval_14J  †¿*Bval_16J  †@*Bval_20J       *Bval_24J       *Bval_31Jfff?*Bval_33JÕÃå?*Bval_37J        *Bval_56J   ¿*Bval_58J   B*Bval_60J    *Bval_62J  4B*¶B	unsqueezeJê%ﬁNA…ZT;=œîªT‹T8ü¸à>Y€≈;ËUï;IüeAôõ9l'ø$Õ^<‰æª7íüª±zLπØDbA’"<Ñª°.<<(D∫e™>B+Ü;%fAˇ)Ó:;ui;çJ#>Ñü»;≈(í8ú§˛;(	AL»æ"eºe∑∫u‹"<j&<,”ˇ=ÖÀA*Bval_79J$       *&Bval_88Jˇˇˇˇˇˇˇˇ              *Bval_96J'       *Bval_108J*       *Bval_116J    *6BexpandJ$                                    *Bval_176J0       *Bthreshold_castJ  †A*Bval_8J       *Bval_17J       *Bval_29J  ÄD*Bval_34J        *Bval_63J
+Ù	=*Bval_64J  Ä?*Bval_65J<ºg9*Bval_66J˝øÍ:*Bval_67J4Ä∑:*Bval_68Jò^û:*Bval_69J   A*Bval_89J
+◊£<*Bval_101J  »B*Bval_181J  »A*Bval_182JÕÃL=Z≈
+state_x
+
+
+"=
+/pkg.torch.export.graph_signature.InputSpec.kind
+USER_INPUT"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone",
+!pkg.torch.onnx.original_node_namestate_xZÀ
+
+env_params
+
+
+"=
+/pkg.torch.export.graph_signature.InputSpec.kind
+USER_INPUT"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"/
+!pkg.torch.onnx.original_node_name
+env_paramsZ…
+	control_u
+
+
+"=
+/pkg.torch.export.graph_signature.InputSpec.kind
+USER_INPUT"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone".
+!pkg.torch.onnx.original_node_name	control_ubà
+M_dyn
+
+
+
+"?
+0pkg.torch.export.graph_signature.OutputSpec.kindUSER_OUTPUT"*
+!pkg.torch.onnx.original_node_nameadd_4bà
+C_dyn
+
+
+
+"?
+0pkg.torch.export.graph_signature.OutputSpec.kindUSER_OUTPUT"*
+!pkg.torch.onnx.original_node_namecat_3bâ
+D_dyn
+
+
+
+"?
+0pkg.torch.export.graph_signature.OutputSpec.kindUSER_OUTPUT"+
+!pkg.torch.onnx.original_node_namemul_11bã
+	tau_d_hat
+
+
+"?
+0pkg.torch.export.graph_signature.OutputSpec.kindUSER_OUTPUT"-
+!pkg.torch.onnx.original_node_namelinear_5j’
+hydro_net.0.bias
+	
+Ä"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"7
+!pkg.torch.onnx.original_node_namep_hydro_net_0_biasj’
+hydro_net.2.bias
+	
+Ä"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"7
+!pkg.torch.onnx.original_node_namep_hydro_net_2_biasj‘
+hydro_net.4.bias
+
+
+0"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"7
+!pkg.torch.onnx.original_node_namep_hydro_net_4_biasj⁄
+nndo_net.0.weight
+
+@
+"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"8
+!pkg.torch.onnx.original_node_namep_nndo_net_0_weightj“
+nndo_net.0.bias
+
+
+@"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"6
+!pkg.torch.onnx.original_node_namep_nndo_net_0_biasj“
+nndo_net.2.bias
+
+
+@"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"6
+!pkg.torch.onnx.original_node_namep_nndo_net_2_biasj⁄
+nndo_net.4.weight
+
+
+@"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"8
+!pkg.torch.onnx.original_node_namep_nndo_net_4_weightj“
+nndo_net.4.bias
+
+
+"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"6
+!pkg.torch.onnx.original_node_namep_nndo_net_4_biasj¡
+nu_scale
+
+
+"9
+/pkg.torch.export.graph_signature.InputSpec.kindBUFFER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentTrue"/
+!pkg.torch.onnx.original_node_name
+b_nu_scalejΩ
+u_mean
+
+
+"9
+/pkg.torch.export.graph_signature.InputSpec.kindBUFFER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentTrue"-
+!pkg.torch.onnx.original_node_nameb_u_meanjª
+u_std
+
+
+"9
+/pkg.torch.export.graph_signature.InputSpec.kindBUFFER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentTrue",
+!pkg.torch.onnx.original_node_nameb_u_stdj¡
+eye6
+
+
+
+"9
+/pkg.torch.export.graph_signature.InputSpec.kindBUFFER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentTrue"+
+!pkg.torch.onnx.original_node_nameb_eye6jÀ
+	diag_eye6
+
+
+
+"9
+/pkg.torch.export.graph_signature.InputSpec.kindBUFFER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentTrue"0
+!pkg.torch.onnx.original_node_nameb_diag_eye6j›
+hydro_net.0.weight
+	
+Ä
+"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"9
+!pkg.torch.onnx.original_node_namep_hydro_net_0_weightjﬁ
+hydro_net.2.weight
+
+
+Ä
+Ä"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"9
+!pkg.torch.onnx.original_node_namep_hydro_net_2_weightj›
+hydro_net.4.weight
+	
+0
+Ä"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"9
+!pkg.torch.onnx.original_node_namep_hydro_net_4_weightj⁄
+nndo_net.2.weight
+
+@
+@"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"8
+!pkg.torch.onnx.original_node_namep_nndo_net_2_weightjX
+val_3
+
+
+"C
+$pkg.onnxscript.optimizer.folded_from['val_0', 'val_1', 'val_2']jX
+val_7
+
+
+"C
+$pkg.onnxscript.optimizer.folded_from['val_4', 'val_5', 'val_6']jZ
+val_11
+
+
+"D
+$pkg.onnxscript.optimizer.folded_from['val_10', 'val_8', 'val_9']jD
+val_14
+ "2
+$pkg.onnxscript.optimizer.folded_from
+['val_13']jD
+val_16
+ "2
+$pkg.onnxscript.optimizer.folded_from
+['val_15']j\
+val_20
+
+
+"F
+$pkg.onnxscript.optimizer.folded_from['val_17', 'val_18', 'val_19']j\
+val_24
+
+
+"F
+$pkg.onnxscript.optimizer.folded_from['val_21', 'val_22', 'val_23']jD
+val_31
+ "2
+$pkg.onnxscript.optimizer.folded_from
+['val_30']jD
+val_33
+ "2
+$pkg.onnxscript.optimizer.folded_from
+['val_32']j\
+val_37
+
+
+"F
+$pkg.onnxscript.optimizer.folded_from['val_34', 'val_35', 'val_36']jD
+val_56
+ "2
+$pkg.onnxscript.optimizer.folded_from
+['val_55']jD
+val_58
+ "2
+$pkg.onnxscript.optimizer.folded_from
+['val_57']jD
+val_60
+ "2
+$pkg.onnxscript.optimizer.folded_from
+['val_59']jD
+val_62
+ "2
+$pkg.onnxscript.optimizer.folded_from
+['val_61']j]
+	unsqueeze
+
+
+
+"<
+$pkg.onnxscript.optimizer.folded_from['L_base', 'val_72']j\
+val_79
+
+
+"F
+$pkg.onnxscript.optimizer.folded_from['val_76', 'val_77', 'val_78']j\
+val_88
+
+
+"F
+$pkg.onnxscript.optimizer.folded_from['val_85', 'val_86', 'val_87']j\
+val_96
+
+
+"F
+$pkg.onnxscript.optimizer.folded_from['val_93', 'val_94', 'val_95']j`
+val_108
+
+
+"I
+$pkg.onnxscript.optimizer.folded_from!['val_105', 'val_106', 'val_107']jÜ
+val_116
+
+
+"k
+$pkg.onnxscript.optimizer.folded_fromC['select', 'val_113', 'val_114', 'val_115', 'val_34', 'zeros_like']j}
+expand
+
+
+
+"_
+$pkg.onnxscript.optimizer.folded_from7['val_166', 'val_167', 'val_168', 'val_169', 'zeros33']j`
+val_176
+
+
+"I
+$pkg.onnxscript.optimizer.folded_from!['val_173', 'val_174', 'val_175']jO
+threshold_cast
+ "5
+$pkg.onnxscript.optimizer.folded_from['threshold']j
+val_8
+ j
+val_17
+ j
+val_29
+ j
+val_34
+ j
+val_63
+ j
+val_64
+ j
+val_65
+ j
+val_66
+ j
+val_67
+ j
+val_68
+ j
+val_69
+ j
+val_89
+ j
+val_101
+ j
+val_181
+ j
+val_182
+ j
+slice_1
+
+
+j
+div
+
+
+j
+clamp
+
+
+j
+abs_1
+
+
+j
+slice_2
+
+
+j
+div_1
+
+
+j
+clamp_1
+
+
+j
+slice_3
+
+
+j
+slice_4
+
+
+j
+clamp_2
+
+
+j
+clamp_3
+
+
+j
+mul
+
+
+j
+add
+
+
+j
+mul_1
+
+
+j
+mul_2
+
+
+j
+add_1
+
+
+j
+
+reciprocal
+
+
+j
+mul_3
+
+
+j
+mul_4
+
+
+j
+add_2
+
+
+j
+mul_5
+
+
+j
+div_2
+
+
+j
+sub
+
+
+j
+mul_6
+
+
+j
+sub_1
+
+
+j
+cat
+
+
+j
+linear
+	
+
+Äj
+val_70
+	
+
+Äj
+silu
+	
+
+Äj
+linear_1
+	
+
+Äj
+val_71
+	
+
+Äj
+silu_1
+	
+
+Äj
+linear_2
+
+
+0j
+slice_5
+
+
+$j
+view
+
+
+
+j
+mul_7
+
+
+
+j
+add_3
+
+
+
+j
+	transpose
+
+
+
+j
+matmul
+
+
+
+j
+slice_6
+
+
+j
+mul_8
+
+
+j
+slice_7
+
+
+j
+mul_9
+
+
+j
+select_1
+
+
+j
+select_2
+
+
+j
+select_3
+
+
+j
+neg
+
+
+j
+val_118
+
+
+j
+val_120
+
+
+j
+stack
+
+
+j
+neg_1
+
+
+j
+val_122
+
+
+j
+val_126
+
+
+j
+stack_1
+
+
+j
+neg_2
+
+
+j
+val_128
+
+
+j
+val_130
+
+
+j
+stack_2
+
+
+j
+val_134
+
+
+
+j
+val_136
+
+
+
+j
+val_138
+
+
+
+j
+stack_3
+
+
+
+j
+select_5
+
+
+j
+select_6
+
+
+j
+select_7
+
+
+j
+neg_3
+
+
+j
+val_144
+
+
+j
+val_146
+
+
+j
+stack_4
+
+
+j
+neg_4
+
+
+j
+val_148
+
+
+j
+val_152
+
+
+j
+stack_5
+
+
+j
+neg_5
+
+
+j
+val_154
+
+
+j
+val_156
+
+
+j
+stack_6
+
+
+j
+val_160
+
+
+
+j
+val_162
+
+
+
+j
+val_164
+
+
+
+j
+stack_7
+
+
+
+j
+neg_6
+
+
+
+j
+cat_1
+
+
+
+j
+neg_8
+
+
+
+j
+cat_2
+
+
+
+j
+slice_8
+
+
+j
+tmp
+
+
+j
+tmp_1
+	
+
+j
+softplus
+
+
+j
+mul_10
+
+
+j
+add_5
+
+
+j!
+unsqueeze_1
+
+
+
+j
+sub_2
+
+
+j
+div_3
+
+
+j
+clamp_4
+
+
+j
+cat_4
+
+
+j
+linear_3
+
+
+@j
+val_186
+
+
+@j
+silu_2
+
+
+@j
+linear_4
+
+
+@j
+val_187
+
+
+@j
+silu_3
+
+
+@Ç◊	
+0pkg.torch.export.ExportedProgram.graph_signature¢	
+# inputs
+p_l_base: PARAMETER target='L_base'
+p_hydro_net_0_weight: PARAMETER target='hydro_net.0.weight'
+p_hydro_net_0_bias: PARAMETER target='hydro_net.0.bias'
+p_hydro_net_2_weight: PARAMETER target='hydro_net.2.weight'
+p_hydro_net_2_bias: PARAMETER target='hydro_net.2.bias'
+p_hydro_net_4_weight: PARAMETER target='hydro_net.4.weight'
+p_hydro_net_4_bias: PARAMETER target='hydro_net.4.bias'
+p_nndo_net_0_weight: PARAMETER target='nndo_net.0.weight'
+p_nndo_net_0_bias: PARAMETER target='nndo_net.0.bias'
+p_nndo_net_2_weight: PARAMETER target='nndo_net.2.weight'
+p_nndo_net_2_bias: PARAMETER target='nndo_net.2.bias'
+p_nndo_net_4_weight: PARAMETER target='nndo_net.4.weight'
+p_nndo_net_4_bias: PARAMETER target='nndo_net.4.bias'
+b_nu_scale: BUFFER target='nu_scale' persistent=True
+b_u_mean: BUFFER target='u_mean' persistent=True
+b_u_std: BUFFER target='u_std' persistent=True
+b_eye6: BUFFER target='eye6' persistent=True
+b_zeros33: BUFFER target='zeros33' persistent=True
+b_diag_eye6: BUFFER target='diag_eye6' persistent=True
+state_x: USER_INPUT
+env_params: USER_INPUT
+control_u: USER_INPUT
+
+# outputs
+add_4: USER_OUTPUT
+cat_3: USER_OUTPUT
+mul_11: USER_OUTPUT
+linear_5: USER_OUTPUT
+Ç8
+2pkg.torch.export.ExportedProgram.range_constraints{}B
+ 

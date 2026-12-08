@@ -1,0 +1,703 @@
+using System;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using UnityEngine;
+
+/// <summary>
+/// Bidirectional UDP bridge (ports 5005/5006) between the Python 6-DOF Fossen/PINN
+/// backend and Unity 3D scene. Decodes 37-float (148-byte) telemetry packets including
+/// 4 individual side fan RPMs, VBS volume, backend latency, pause state, and manages
+/// trajectory trail, pooled 3D breadcrumb dots, and curved target arc visualization.
+/// </summary>
+public class AUV_Telemetry_Client : MonoBehaviour
+{
+    public struct TelemetrySnapshot
+    {
+        public bool connected;
+        public bool paused;
+        public Vector3 nedPosition;
+        public Vector3 targetNedPosition;
+        public Vector3 nedEulerRad;
+        public float targetHeadingDeg;
+        public Vector3 bodyVelocity;
+        public float surgeAcceleration;
+        public Vector3 thrustCmd;
+        public Vector3 ukfNedPosition;
+        public Vector3 ndoDisturbance;
+        public float densityRho;
+        public float soundSpeed;
+        public float spoofDelay;
+        public float spoofDoppler;
+        public float aftRpm;
+        public float simTime;
+        public Vector4 finAnglesRad;
+        public float sideFanRpm;
+        public Vector4 sideFanRpms; // PF, PA, SF, SA
+        public float vbsVolumeM3;
+        public float saturationRatio;
+        public int envelopeFlags;
+        public float backendStepMs;
+        public Vector3 unityRawPosition;
+        public Vector3 unityUkfPosition;
+    }
+
+    [Header("Scene References")]
+    public Transform mainPropeller;
+    public Transform waypointMarker;
+    public Transform ukfMarker;
+    public ParticleSystem wakeParticles;
+    public AUVVisualRig visualRig;
+
+    [Header("Visualization")]
+    public bool useRawPose = false;
+    public bool showUkfMarker = true;
+    public bool showBreadcrumbDots = true;
+    public float smoothTime = 0.08f;
+
+    // Guidance, Environment, Wave & Propulsion command state (NED coordinates)
+    private float targetX = 0f;
+    private float targetY = 0f;
+    private float targetDepthZ = 50f;
+    private float currentVx = 0f;
+    private float currentVy = 0f;
+    private float distForceX = 0f;
+    private float distForceY = 0f;
+    private float waterTemperature = 15f;
+    private float waterSalinity = 35f;
+    private float waveHeight = 0.6f;
+    private float wavePeriod = 6.5f;
+    private float waveDirectionDeg = 45f;
+    private float drfmFreqKhz = 25f;
+    private float drfmPhantomRange = 1500f;
+    private float drfmPhantomSpeed = 5f;
+    private string controllerMode = "fossen";
+    private bool enableSideFans = true;
+    private bool simPaused = false;
+    private bool pendingReset = false;
+    private bool commandDirty = true;
+    private float nextSendTime = 0f;
+    private const float SendIntervalSec = 0.05f;
+
+    private Vector3 positionVelocity = Vector3.zero;
+    private TrailRenderer trajectoryTrail;
+
+    // Pooled 3D Breadcrumb Dots along trajectory + Predicted curved arc to Target
+    private const int BreadcrumbPoolSize = 56;
+    private Transform breadcrumbRoot;
+    private Transform[] breadcrumbPool;
+    private Material[] breadcrumbMats;
+    private int breadcrumbHead = 0;
+    private Vector3 lastDotPos = Vector3.positiveInfinity;
+    private LineRenderer targetArcLine;
+
+    private UdpClient udpClient;
+    private IPEndPoint pythonEndpoint;
+    private Thread receiveThread;
+    private volatile bool isRunning;
+
+    private readonly object telemetryLock = new object();
+    private Vector3 physicalPosition = new Vector3(0f, -50f, 0f);
+    private Quaternion physicalRotation = Quaternion.identity;
+    private Vector3 ukfUnityPosition = new Vector3(0f, -50f, 0f);
+
+    private Vector3 rawNedPosition = new Vector3(0f, 0f, 50f);
+    private Vector3 rawNedEulerRad = Vector3.zero;
+    private Vector3 rawBodyVelocity = Vector3.zero;
+    private float rawSurgeAccel = 0f;
+    private float prevSurgeU = 0f;
+    private float prevSimTimeForAccel = -1f;
+    private Vector3 rawThrustCmd = Vector3.zero;
+    private Vector3 rawUkfNedPos = new Vector3(0f, 0f, 50f);
+    private Vector3 rawNdoDist = Vector3.zero;
+    private float rawDensityRho = 1025f;
+    private float rawSoundSpeed = 1500f;
+    private float rawSpoofDelay = 0f;
+    private float rawSpoofDoppler = 0f;
+    private float rawAftRpm = 0f;
+    private float rawSimTime = 0f;
+    private Vector4 rawFinAnglesRad = Vector4.zero;
+    private float rawSideFanRpm = 0f;
+    private Vector4 rawSideFanRpms = Vector4.zero;
+    private float rawVbsVolM3 = 0f;
+    private float rawSaturationRatio = 0f;
+    private int rawEnvelopeFlags = 1;
+    private float rawBackendStepMs = 0f;
+    private long lastPacketUtcTicks = 0;
+    private bool clearTrailOnNextFrame = true;
+
+    public float TargetX => targetX;
+    public float TargetY => targetY;
+    public float TargetDepthZ => targetDepthZ;
+    public float WaveHeight => waveHeight;
+    public float WavePeriod => wavePeriod;
+    public float WaveDirectionDeg => waveDirectionDeg;
+    public string ControllerMode => controllerMode;
+    public bool EnableSideFans => enableSideFans;
+    public bool IsPaused => simPaused;
+
+    void Awake()
+    {
+        if (transform.position.y > -20f)
+        {
+            // Coastal / shallow scene initialization
+            float zInit = Mathf.Clamp(-transform.position.y, 1.5f, 20f);
+            targetDepthZ = zInit;
+            physicalPosition = new Vector3(0f, -zInit, 0f);
+            rawNedPosition = new Vector3(0f, 0f, zInit);
+            rawUkfNedPos = rawNedPosition;
+            ukfUnityPosition = physicalPosition;
+        }
+        else
+        {
+            transform.position = new Vector3(0f, -50f, 0f);
+            physicalPosition = transform.position;
+        }
+        transform.rotation = Quaternion.identity;
+        if (visualRig == null) visualRig = GetComponent<AUVVisualRig>();
+    }
+
+    void Start()
+    {
+        SetupTrajectoryTrail();
+        SetupBreadcrumbPoolAndArc();
+
+        pythonEndpoint = new IPEndPoint(IPAddress.Parse("127.0.0.1"), 5005);
+        try
+        {
+            udpClient = new UdpClient();
+            udpClient.ExclusiveAddressUse = false;
+            udpClient.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            udpClient.Client.Bind(new IPEndPoint(IPAddress.Any, 5006));
+            udpClient.Client.ReceiveTimeout = 250;
+
+            isRunning = true;
+            receiveThread = new Thread(ReceiveData)
+            {
+                IsBackground = true,
+                Name = "AUV_UDP_Receive"
+            };
+            receiveThread.Start();
+        }
+        catch (SocketException ex)
+        {
+            Debug.LogWarning($"[AUV_Telemetry_Client] UDP 5006 bind deferred ({ex.Message}); running stand-alone visuals.");
+            try { udpClient?.Close(); } catch (Exception) { }
+            udpClient = null;
+        }
+    }
+
+    private void SetupTrajectoryTrail()
+    {
+        trajectoryTrail = GetComponent<TrailRenderer>();
+        if (trajectoryTrail == null)
+        {
+            trajectoryTrail = gameObject.AddComponent<TrailRenderer>();
+        }
+        trajectoryTrail.time = 20f;
+        trajectoryTrail.minVertexDistance = 0.22f;
+        trajectoryTrail.startWidth = 0.065f;
+        trajectoryTrail.endWidth = 0.01f;
+        Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null) shader = Shader.Find("Sprites/Default");
+        if (shader != null)
+        {
+            Material trailMat = new Material(shader);
+            trailMat.color = new Color(0.14f, 0.88f, 1.0f, 0.72f);
+            trajectoryTrail.material = trailMat;
+        }
+        Gradient grad = new Gradient();
+        grad.SetKeys(
+            new[] { new GradientColorKey(new Color(0.15f, 0.94f, 1.0f), 0f), new GradientColorKey(new Color(0.05f, 0.45f, 0.9f), 1f) },
+            new[] { new GradientAlphaKey(0.75f, 0f), new GradientAlphaKey(0.0f, 1f) }
+        );
+        trajectoryTrail.colorGradient = grad;
+        trajectoryTrail.Clear();
+    }
+
+    private void SetupBreadcrumbPoolAndArc()
+    {
+        GameObject rootGo = new GameObject("Trajectory_Breadcrumbs_And_Arc");
+        breadcrumbRoot = rootGo.transform;
+
+        Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+        if (unlit == null) unlit = Shader.Find("Sprites/Default");
+
+        breadcrumbPool = new Transform[BreadcrumbPoolSize];
+        breadcrumbMats = new Material[BreadcrumbPoolSize];
+        for (int i = 0; i < BreadcrumbPoolSize; i++)
+        {
+            GameObject dot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            dot.name = $"Trail_Dot_{i:D2}";
+            Destroy(dot.GetComponent<Collider>());
+            dot.transform.SetParent(breadcrumbRoot, false);
+            dot.transform.localScale = Vector3.one * 0.065f;
+            if (unlit != null)
+            {
+                Material dm = new Material(unlit);
+                dm.color = new Color(0.20f, 0.92f, 1.0f, 0.85f);
+                dot.GetComponent<MeshRenderer>().sharedMaterial = dm;
+                breadcrumbMats[i] = dm;
+            }
+            dot.SetActive(false);
+            breadcrumbPool[i] = dot.transform;
+        }
+
+        GameObject arcGo = new GameObject("Predicted_Guidance_Arc");
+        arcGo.transform.SetParent(breadcrumbRoot, false);
+        targetArcLine = arcGo.AddComponent<LineRenderer>();
+        targetArcLine.useWorldSpace = true;
+        targetArcLine.positionCount = 20;
+        targetArcLine.startWidth = 0.024f;
+        targetArcLine.endWidth = 0.012f;
+        if (unlit != null)
+        {
+            Material am = new Material(unlit) { color = new Color(0.25f, 1.0f, 0.72f, 0.48f) };
+            targetArcLine.sharedMaterial = am;
+        }
+    }
+
+    public void ClearBreadcrumbs()
+    {
+        if (breadcrumbPool != null)
+        {
+            for (int i = 0; i < breadcrumbPool.Length; i++)
+            {
+                if (breadcrumbPool[i] != null) breadcrumbPool[i].gameObject.SetActive(false);
+            }
+        }
+        breadcrumbHead = 0;
+        lastDotPos = Vector3.positiveInfinity;
+    }
+
+    public static Vector3 NedToUnityPosition(float xNorth, float yEast, float zDown)
+    {
+        return new Vector3(yEast, -zDown, xNorth);
+    }
+
+    public static Quaternion NedToUnityRotation(float phi, float theta, float psi)
+    {
+        float cPhi = Mathf.Cos(phi);
+        float sPhi = Mathf.Sin(phi);
+        float cTh = Mathf.Cos(theta);
+        float sTh = Mathf.Sin(theta);
+        float cPs = Mathf.Cos(psi);
+        float sPs = Mathf.Sin(psi);
+
+        Vector3 forwardUnity = new Vector3(sPs * cTh, sTh, cPs * cTh);
+        Vector3 upUnity = new Vector3(
+            -sPs * sTh * cPhi + cPs * sPhi,
+            cTh * cPhi,
+            -cPs * sTh * cPhi - sPs * sPhi
+        );
+        if (forwardUnity.sqrMagnitude < 1e-6f || upUnity.sqrMagnitude < 1e-6f)
+        {
+            return Quaternion.identity;
+        }
+        return Quaternion.LookRotation(forwardUnity.normalized, upUnity.normalized);
+    }
+
+    public void SetGuidanceTarget(float xNorth, float yEast, float zDown)
+    {
+        targetX = xNorth;
+        targetY = yEast;
+        targetDepthZ = zDown;
+        commandDirty = true;
+    }
+
+    public void SetEnvironment(float cVx, float cVy, float dFx, float dFy, float tempC, float salPsu)
+    {
+        currentVx = cVx;
+        currentVy = cVy;
+        distForceX = dFx;
+        distForceY = dFy;
+        waterTemperature = tempC;
+        waterSalinity = salPsu;
+        commandDirty = true;
+    }
+
+    public void SetWaves(float heightM, float periodS, float dirDeg)
+    {
+        waveHeight = heightM;
+        wavePeriod = periodS;
+        waveDirectionDeg = dirDeg;
+        commandDirty = true;
+    }
+
+    public void SetDrfmParams(float freqKhz, float rangeM, float speedMps)
+    {
+        drfmFreqKhz = freqKhz;
+        drfmPhantomRange = rangeM;
+        drfmPhantomSpeed = speedMps;
+        commandDirty = true;
+    }
+
+    public void SetControllerMode(string mode)
+    {
+        if (mode == "fossen" || mode == "pinn")
+        {
+            controllerMode = mode;
+            commandDirty = true;
+        }
+    }
+
+    public void SetSideFansEnabled(bool enabled)
+    {
+        enableSideFans = enabled;
+        if (visualRig != null)
+        {
+            visualRig.SetSideFansEnabled(enabled);
+        }
+        commandDirty = true;
+    }
+
+    public void SetPaused(bool paused)
+    {
+        simPaused = paused;
+        commandDirty = true;
+    }
+
+    public void RequestReset()
+    {
+        pendingReset = true;
+        commandDirty = true;
+        clearTrailOnNextFrame = true;
+    }
+
+    public TelemetrySnapshot GetSnapshot()
+    {
+        lock (telemetryLock)
+        {
+            bool connected = lastPacketUtcTicks > 0 &&
+                (DateTime.UtcNow.Ticks - lastPacketUtcTicks) < TimeSpan.FromSeconds(1.5).Ticks;
+            float dx = targetX - rawNedPosition.x;
+            float dy = targetY - rawNedPosition.y;
+            float tgtHdg = (dx * dx + dy * dy) > 0.04f ? Mathf.Atan2(dy, dx) * Mathf.Rad2Deg : rawNedEulerRad.z * Mathf.Rad2Deg;
+
+            return new TelemetrySnapshot
+            {
+                connected = connected,
+                paused = simPaused || ((rawEnvelopeFlags & 8) != 0),
+                nedPosition = rawNedPosition,
+                targetNedPosition = new Vector3(targetX, targetY, targetDepthZ),
+                nedEulerRad = rawNedEulerRad,
+                targetHeadingDeg = tgtHdg,
+                bodyVelocity = rawBodyVelocity,
+                surgeAcceleration = rawSurgeAccel,
+                thrustCmd = rawThrustCmd,
+                ukfNedPosition = rawUkfNedPos,
+                ndoDisturbance = rawNdoDist,
+                densityRho = rawDensityRho,
+                soundSpeed = rawSoundSpeed,
+                spoofDelay = rawSpoofDelay,
+                spoofDoppler = rawSpoofDoppler,
+                aftRpm = rawAftRpm,
+                simTime = rawSimTime,
+                finAnglesRad = rawFinAnglesRad,
+                sideFanRpm = rawSideFanRpm,
+                sideFanRpms = rawSideFanRpms,
+                vbsVolumeM3 = rawVbsVolM3,
+                saturationRatio = rawSaturationRatio,
+                envelopeFlags = rawEnvelopeFlags,
+                backendStepMs = rawBackendStepMs,
+                unityRawPosition = physicalPosition,
+                unityUkfPosition = ukfUnityPosition
+            };
+        }
+    }
+
+    void Update()
+    {
+        Vector3 targetPos;
+        Quaternion targetRot;
+        Vector3 ukfPos;
+        float rpmSnapshot;
+        Vector4 sideRpmsSnapshot;
+        Vector4 finsSnapshot;
+        float vbsVolSnapshot;
+
+        lock (telemetryLock)
+        {
+            targetPos = physicalPosition;
+            targetRot = physicalRotation;
+            ukfPos = ukfUnityPosition;
+            rpmSnapshot = rawAftRpm;
+            sideRpmsSnapshot = rawSideFanRpms;
+            finsSnapshot = rawFinAnglesRad;
+            vbsVolSnapshot = rawVbsVolM3;
+        }
+
+        if (clearTrailOnNextFrame)
+        {
+            transform.position = targetPos;
+            transform.rotation = targetRot;
+            positionVelocity = Vector3.zero;
+            if (trajectoryTrail != null) trajectoryTrail.Clear();
+            ClearBreadcrumbs();
+            clearTrailOnNextFrame = false;
+        }
+        else if (useRawPose)
+        {
+            transform.position = targetPos;
+            transform.rotation = targetRot;
+        }
+        else
+        {
+            transform.position = Vector3.SmoothDamp(transform.position, targetPos, ref positionVelocity, smoothTime);
+            transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * 10f);
+        }
+
+        if (mainPropeller != null)
+        {
+            float degPerSec = Mathf.Clamp(rpmSnapshot * 1.2f, -2400f, 2400f);
+            mainPropeller.Rotate(Vector3.forward, degPerSec * Time.deltaTime, Space.Self);
+        }
+
+        if (visualRig != null)
+        {
+            visualRig.SetTelemetryActuators(rpmSnapshot, sideRpmsSnapshot, finsSnapshot, vbsVolSnapshot);
+        }
+
+        if (wakeParticles != null)
+        {
+            var emission = wakeParticles.emission;
+            float speedMag = Mathf.Abs(rpmSnapshot);
+            emission.rateOverTime = simPaused ? 0f : Mathf.Clamp(speedMag * 0.045f, 3f, 85f);
+        }
+
+        Vector3 unityWaypointPos = NedToUnityPosition(targetX, targetY, targetDepthZ);
+        if (waypointMarker != null)
+        {
+            waypointMarker.position = unityWaypointPos;
+        }
+
+        if (ukfMarker != null)
+        {
+            ukfMarker.gameObject.SetActive(showUkfMarker);
+            if (showUkfMarker) ukfMarker.position = ukfPos;
+        }
+
+        UpdateBreadcrumbsAndTargetArc(unityWaypointPos);
+
+        if (commandDirty || Time.unscaledTime >= nextSendTime)
+        {
+            SendInteractiveData();
+            commandDirty = false;
+            nextSendTime = Time.unscaledTime + SendIntervalSec;
+        }
+    }
+
+    private void UpdateBreadcrumbsAndTargetArc(Vector3 unityWaypointPos)
+    {
+        if (breadcrumbRoot != null)
+        {
+            breadcrumbRoot.gameObject.SetActive(showBreadcrumbDots);
+        }
+        if (!showBreadcrumbDots || breadcrumbPool == null) return;
+
+        Vector3 tailOrigin = transform.position - transform.forward * 1.1f;
+        if (float.IsInfinity(lastDotPos.x) || Vector3.Distance(tailOrigin, lastDotPos) >= 0.55f)
+        {
+            Transform dot = breadcrumbPool[breadcrumbHead];
+            dot.position = tailOrigin;
+            dot.gameObject.SetActive(true);
+            lastDotPos = tailOrigin;
+            breadcrumbHead = (breadcrumbHead + 1) % BreadcrumbPoolSize;
+        }
+
+        // Scale & fade pooled breadcrumb dots progressively behind the head index
+        for (int age = 0; age < BreadcrumbPoolSize; age++)
+        {
+            int idx = (breadcrumbHead - 1 - age + BreadcrumbPoolSize) % BreadcrumbPoolSize;
+            Transform dot = breadcrumbPool[idx];
+            if (dot == null || !dot.gameObject.activeSelf) continue;
+            float norm = 1f - (float)age / BreadcrumbPoolSize;
+            float s = Mathf.Lerp(0.02f, 0.085f, norm * norm);
+            dot.localScale = Vector3.one * s;
+            if (breadcrumbMats[idx] != null)
+            {
+                breadcrumbMats[idx].color = new Color(0.18f, 0.92f, 1.0f, 0.85f * norm);
+            }
+        }
+
+        // Smooth quadratic Bezier trajectory guidance arc from AUV bow to Target Waypoint
+        if (targetArcLine != null)
+        {
+            Vector3 p0 = transform.position + transform.forward * 1.25f;
+            Vector3 p2 = unityWaypointPos;
+            float dist = Vector3.Distance(p0, p2);
+            targetArcLine.enabled = dist > 0.6f;
+            if (targetArcLine.enabled)
+            {
+                Vector3 p1 = p0 + transform.forward * Mathf.Min(dist * 0.45f, 8.0f);
+                int count = targetArcLine.positionCount;
+                for (int i = 0; i < count; i++)
+                {
+                    float t = (float)i / (count - 1);
+                    float u = 1f - t;
+                    Vector3 pt = (u * u) * p0 + (2f * u * t) * p1 + (t * t) * p2;
+                    targetArcLine.SetPosition(i, pt);
+                }
+            }
+        }
+    }
+
+    private void ReceiveData()
+    {
+        IPEndPoint anyIP = new IPEndPoint(IPAddress.Any, 0);
+        while (isRunning)
+        {
+            try
+            {
+                byte[] data = udpClient.Receive(ref anyIP);
+                if (data == null || data.Length < 52) continue;
+
+                float x = BitConverter.ToSingle(data, 0);
+                float y = BitConverter.ToSingle(data, 4);
+                float z = BitConverter.ToSingle(data, 8);
+                float roll = BitConverter.ToSingle(data, 12);
+                float pitch = BitConverter.ToSingle(data, 16);
+                float yaw = BitConverter.ToSingle(data, 20);
+                float u = BitConverter.ToSingle(data, 24);
+                float v = BitConverter.ToSingle(data, 28);
+                float delay = BitConverter.ToSingle(data, 32);
+                float doppler = BitConverter.ToSingle(data, 36);
+                float tx = BitConverter.ToSingle(data, 40);
+                float ty = BitConverter.ToSingle(data, 44);
+                float tz = BitConverter.ToSingle(data, 48);
+
+                float ukfX = x, ukfY = y, ukfZ = z;
+                float ndoX = 0f, ndoY = 0f, ndoZ = 0f;
+                float rho = 1025f, cSound = 1500f, wVel = 0f, rpm = u * 800f, simT = 0f;
+                Vector4 fins = Vector4.zero;
+                float sideRpm = 0f, vbsVol = 0f, sat = 0f, stepMs = 0f;
+                Vector4 sideRpms = Vector4.zero;
+                int envFlags = 1;
+
+                if (data.Length >= 96)
+                {
+                    ukfX = BitConverter.ToSingle(data, 52);
+                    ukfY = BitConverter.ToSingle(data, 56);
+                    ukfZ = BitConverter.ToSingle(data, 60);
+                    ndoX = BitConverter.ToSingle(data, 64);
+                    ndoY = BitConverter.ToSingle(data, 68);
+                    ndoZ = BitConverter.ToSingle(data, 72);
+                    rho = BitConverter.ToSingle(data, 76);
+                    cSound = BitConverter.ToSingle(data, 80);
+                    wVel = BitConverter.ToSingle(data, 84);
+                    rpm = BitConverter.ToSingle(data, 88);
+                    simT = BitConverter.ToSingle(data, 92);
+                }
+
+                if (data.Length >= 128)
+                {
+                    fins = new Vector4(
+                        BitConverter.ToSingle(data, 96),
+                        BitConverter.ToSingle(data, 100),
+                        BitConverter.ToSingle(data, 104),
+                        BitConverter.ToSingle(data, 108)
+                    );
+                    sideRpm = BitConverter.ToSingle(data, 112);
+                    sideRpms = new Vector4(sideRpm, -sideRpm, sideRpm, -sideRpm);
+                    vbsVol = BitConverter.ToSingle(data, 116);
+                    sat = BitConverter.ToSingle(data, 120);
+                    envFlags = Mathf.RoundToInt(BitConverter.ToSingle(data, 124));
+                }
+
+                if (data.Length >= 148)
+                {
+                    sideRpms = new Vector4(
+                        BitConverter.ToSingle(data, 128),
+                        BitConverter.ToSingle(data, 132),
+                        BitConverter.ToSingle(data, 136),
+                        BitConverter.ToSingle(data, 140)
+                    );
+                    stepMs = BitConverter.ToSingle(data, 144);
+                }
+
+                lock (telemetryLock)
+                {
+                    bool firstPacket = lastPacketUtcTicks == 0;
+                    if (prevSimTimeForAccel >= 0f && simT > prevSimTimeForAccel + 0.001f)
+                    {
+                        float dtPacket = simT - prevSimTimeForAccel;
+                        float instAcc = (u - prevSurgeU) / dtPacket;
+                        rawSurgeAccel = Mathf.Lerp(rawSurgeAccel, instAcc, 0.35f);
+                    }
+                    prevSurgeU = u;
+                    prevSimTimeForAccel = simT;
+
+                    physicalPosition = NedToUnityPosition(x, y, z);
+                    physicalRotation = NedToUnityRotation(roll, pitch, yaw);
+                    ukfUnityPosition = NedToUnityPosition(ukfX, ukfY, ukfZ);
+
+                    rawNedPosition = new Vector3(x, y, z);
+                    rawNedEulerRad = new Vector3(roll, pitch, yaw);
+                    rawBodyVelocity = new Vector3(u, v, wVel);
+                    rawThrustCmd = new Vector3(tx, ty, tz);
+                    rawUkfNedPos = new Vector3(ukfX, ukfY, ukfZ);
+                    rawNdoDist = new Vector3(ndoX, ndoY, ndoZ);
+                    rawDensityRho = rho;
+                    rawSoundSpeed = cSound;
+                    rawSpoofDelay = delay;
+                    rawSpoofDoppler = doppler;
+                    rawAftRpm = rpm;
+                    rawSimTime = simT;
+                    rawFinAnglesRad = fins;
+                    rawSideFanRpm = sideRpm;
+                    rawSideFanRpms = sideRpms;
+                    rawVbsVolM3 = vbsVol;
+                    rawSaturationRatio = sat;
+                    rawEnvelopeFlags = envFlags;
+                    rawBackendStepMs = stepMs;
+                    lastPacketUtcTicks = DateTime.UtcNow.Ticks;
+                    if (firstPacket) clearTrailOnNextFrame = true;
+                }
+            }
+            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.TimedOut) { }
+            catch (ObjectDisposedException) { break; }
+            catch (Exception) { if (!isRunning) break; }
+        }
+    }
+
+    private void SendInteractiveData()
+    {
+        if (udpClient == null || pythonEndpoint == null) return;
+
+        string resetStr = pendingReset ? "true" : "false";
+        string sideFansStr = enableSideFans ? "true" : "false";
+        string pausedStr = simPaused ? "true" : "false";
+        pendingReset = false;
+
+        string jsonPayload = FormattableString.Invariant(
+            $"{{\"target_x\": {targetX}, \"target_y\": {targetY}, \"target_z\": {targetDepthZ}, \"current_vx\": {currentVx}, \"current_vy\": {currentVy}, \"dist_force_x\": {distForceX}, \"dist_force_y\": {distForceY}, \"temperature\": {waterTemperature}, \"salinity\": {waterSalinity}, \"wave_height\": {waveHeight}, \"wave_period\": {wavePeriod}, \"wave_direction_deg\": {waveDirectionDeg}, \"drfm_freq_hz\": {drfmFreqKhz * 1000f}, \"drfm_dist_m\": {drfmPhantomRange}, \"drfm_vel_mps\": {drfmPhantomSpeed}, \"controller_mode\": \"{controllerMode}\", \"enable_side_fans\": {sideFansStr}, \"paused\": {pausedStr}, \"reset_sim\": {resetStr}}}"
+        );
+        byte[] payloadBytes = Encoding.UTF8.GetBytes(jsonPayload);
+        try
+        {
+            udpClient.Send(payloadBytes, payloadBytes.Length, pythonEndpoint);
+        }
+        catch (SocketException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    void OnDisable() => ShutdownNetwork();
+    void OnApplicationQuit() => ShutdownNetwork();
+
+    private void ShutdownNetwork()
+    {
+        isRunning = false;
+        if (udpClient != null)
+        {
+            try { udpClient.Close(); } catch (Exception) { }
+            udpClient = null;
+        }
+        if (receiveThread != null && receiveThread.IsAlive)
+        {
+            receiveThread.Join(500);
+            receiveThread = null;
+        }
+    }
+}
