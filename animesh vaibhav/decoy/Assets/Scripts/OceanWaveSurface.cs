@@ -3,7 +3,7 @@ using UnityEngine;
 /// <summary>
 /// GPU-driven Gerstner ocean surface controller. Builds a clean subdivided planar mesh
 /// and streams Python wave parameters (_WaveHeight, _WavePeriod, _WaveDirRad, _SimTime)
-/// plus Quality Tier controls directly to Custom/LightweightOcean.
+/// plus Quality Tier controls to Custom/LightweightOcean or an explicit fallback URP material.
 /// </summary>
 [RequireComponent(typeof(MeshFilter))]
 [RequireComponent(typeof(MeshRenderer))]
@@ -11,21 +11,29 @@ public class OceanWaveSurface : MonoBehaviour
 {
     public AUV_Telemetry_Client telemetryClient;
     public float surfaceSize = 260f;
-    public int gridResolution = 56;
+    public int gridResolution = 32;
     public float seabedY = -75f;
     public bool coastalMode = false;
 
+    [Header("Materials (V3.7 Safe Binding)")]
+    public Material oceanSurfaceMaterial;
+    public Material fallbackOceanMaterial;
+
     private Mesh waveMesh;
     private Material oceanMaterial;
+    private bool ownsMaterialInstance;
+    private bool usesCustomOceanShader;
 
     private static readonly int PropWaveHeight = Shader.PropertyToID("_WaveHeight");
     private static readonly int PropWavePeriod = Shader.PropertyToID("_WavePeriod");
     private static readonly int PropWaveDirRad = Shader.PropertyToID("_WaveDirRad");
     private static readonly int PropSimTime = Shader.PropertyToID("_SimTime");
+    private static readonly int PropGlobalOceanTime = Shader.PropertyToID("_GlobalOceanTime");
     private static readonly int PropSeabedY = Shader.PropertyToID("_SeabedY");
     private static readonly int PropCaustics = Shader.PropertyToID("_CausticsStrength");
     private static readonly int PropShallowCol = Shader.PropertyToID("_ShallowColor");
     private static readonly int PropDeepCol = Shader.PropertyToID("_DeepColor");
+    private static readonly int PropBaseColor = Shader.PropertyToID("_BaseColor");
 
     void Start()
     {
@@ -33,16 +41,30 @@ public class OceanWaveSurface : MonoBehaviour
         ApplyOceanMaterial();
     }
 
+    void OnDestroy()
+    {
+        if (ownsMaterialInstance && oceanMaterial != null)
+        {
+            Destroy(oceanMaterial);
+            oceanMaterial = null;
+        }
+        if (waveMesh != null)
+        {
+            Destroy(waveMesh);
+            waveMesh = null;
+        }
+    }
+
     public void SetQualityTier(int tier)
     {
-        // 0 = Low (HP iGPU fast), 1 = Medium (default), 2 = High
+        // 0 = Low (iGPU fast default), 1 = Medium, 2 = High
         int targetRes = tier == 0 ? 32 : (tier == 1 ? 56 : 76);
         if (targetRes != gridResolution)
         {
             gridResolution = targetRes;
             BuildGridMesh();
         }
-        if (oceanMaterial != null)
+        if (oceanMaterial != null && usesCustomOceanShader)
         {
             oceanMaterial.SetFloat(PropCaustics, tier == 0 ? 0.25f : (tier == 1 ? 0.55f : 0.85f));
         }
@@ -50,6 +72,11 @@ public class OceanWaveSurface : MonoBehaviour
 
     private void BuildGridMesh()
     {
+        if (waveMesh != null)
+        {
+            Destroy(waveMesh);
+        }
+
         waveMesh = new Mesh { name = "Gerstner_Ocean_Surface" };
         int n = Mathf.Clamp(gridResolution, 24, 96);
         int vertCount = (n + 1) * (n + 1);
@@ -95,31 +122,85 @@ public class OceanWaveSurface : MonoBehaviour
     private void ApplyOceanMaterial()
     {
         MeshRenderer mr = GetComponent<MeshRenderer>();
-        Shader shader = Shader.Find("Custom/LightweightOcean");
-        if (shader == null)
+        if (ownsMaterialInstance && oceanMaterial != null)
         {
-            oceanMaterial = mr.sharedMaterial;
-            return;
+            Destroy(oceanMaterial);
+            oceanMaterial = null;
+            ownsMaterialInstance = false;
         }
-        oceanMaterial = new Material(shader);
-        oceanMaterial.SetFloat(PropSeabedY, seabedY);
-        oceanMaterial.SetFloat(PropCaustics, coastalMode ? 0.72f : 0.45f);
-        if (coastalMode)
+
+        Material sourceMat = oceanSurfaceMaterial != null ? oceanSurfaceMaterial : mr.sharedMaterial;
+        Shader customShader = Shader.Find("Custom/LightweightOcean");
+
+        if (sourceMat != null && sourceMat.shader != null && sourceMat.shader.isSupported &&
+            sourceMat.shader.name == "Custom/LightweightOcean")
         {
-            oceanMaterial.SetColor(PropShallowCol, new Color(0.14f, 0.72f, 0.76f, 0.76f));
-            oceanMaterial.SetColor(PropDeepCol, new Color(0.05f, 0.34f, 0.48f, 0.86f));
+            oceanMaterial = new Material(sourceMat) { name = sourceMat.name + "_Runtime" };
+            ownsMaterialInstance = true;
+            usesCustomOceanShader = true;
+        }
+        else if (customShader != null && customShader.isSupported)
+        {
+            oceanMaterial = new Material(customShader) { name = "LightweightOcean_Runtime" };
+            ownsMaterialInstance = true;
+            usesCustomOceanShader = true;
+        }
+        else if (fallbackOceanMaterial != null && fallbackOceanMaterial.shader != null && fallbackOceanMaterial.shader.isSupported)
+        {
+            oceanMaterial = new Material(fallbackOceanMaterial) { name = fallbackOceanMaterial.name + "_Runtime" };
+            ownsMaterialInstance = true;
+            usesCustomOceanShader = false;
+        }
+        else if (sourceMat != null && sourceMat.shader != null && sourceMat.shader.isSupported)
+        {
+            oceanMaterial = new Material(sourceMat) { name = sourceMat.name + "_Runtime" };
+            ownsMaterialInstance = true;
+            usesCustomOceanShader = false;
         }
         else
         {
-            oceanMaterial.SetColor(PropShallowCol, new Color(0.08f, 0.54f, 0.65f, 0.84f));
-            oceanMaterial.SetColor(PropDeepCol, new Color(0.02f, 0.14f, 0.28f, 0.90f));
+            Shader urpFallback = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Universal Render Pipeline/Simple Lit");
+            if (urpFallback != null && urpFallback.isSupported)
+            {
+                oceanMaterial = new Material(urpFallback) { name = "Ocean_URP_Fallback_Runtime" };
+                ownsMaterialInstance = true;
+                usesCustomOceanShader = false;
+                if (oceanMaterial.HasProperty(PropBaseColor))
+                {
+                    oceanMaterial.SetColor(PropBaseColor, coastalMode
+                        ? new Color(0.12f, 0.56f, 0.64f, 0.80f)
+                        : new Color(0.05f, 0.28f, 0.42f, 0.88f));
+                }
+                mr.sharedMaterial = oceanMaterial;
+            }
+            return;
         }
+
+        if (usesCustomOceanShader)
+        {
+            oceanMaterial.SetFloat(PropSeabedY, seabedY);
+            oceanMaterial.SetFloat(PropCaustics, coastalMode ? 0.72f : 0.45f);
+            if (coastalMode)
+            {
+                oceanMaterial.SetColor(PropShallowCol, new Color(0.14f, 0.72f, 0.76f, 0.76f));
+                oceanMaterial.SetColor(PropDeepCol, new Color(0.05f, 0.34f, 0.48f, 0.86f));
+            }
+            else
+            {
+                oceanMaterial.SetColor(PropShallowCol, new Color(0.08f, 0.54f, 0.65f, 0.84f));
+                oceanMaterial.SetColor(PropDeepCol, new Color(0.02f, 0.14f, 0.28f, 0.90f));
+            }
+        }
+
         mr.sharedMaterial = oceanMaterial;
     }
 
     void Update()
     {
         if (oceanMaterial == null) return;
+
+        Shader.SetGlobalFloat(PropGlobalOceanTime, Time.time);
+        if (!usesCustomOceanShader) return;
 
         float waveH = telemetryClient != null ? telemetryClient.WaveHeight : 0.6f;
         float waveT = telemetryClient != null ? telemetryClient.WavePeriod : 6.5f;

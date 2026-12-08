@@ -1,0 +1,387 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+/// <summary>
+/// V3.5 persistent multi-scene coordinator (DontDestroyOnLoad).
+/// Preserves the primary AUV rig, UDP telemetry client, CameraOrbit, and HUD PanelRenderer
+/// across Open Ocean, Coastal Bay, Deep Underwater, and Engineering Inspection scenes,
+/// deduplicates newly loaded scene rigs before Start(), manages 3D engineering overlays
+/// (axes, velocity/NDO vectors, zone callout ring), and handles F1 Presentation Mode.
+/// </summary>
+[DisallowMultipleComponent]
+public class SimulationSessionManager : MonoBehaviour
+{
+    public static SimulationSessionManager Instance { get; private set; }
+
+    [Header("Persistent References")]
+    public AUV_Telemetry_Client telemetryClient;
+    public AUVVisualRig visualRig;
+    public CameraOrbit cameraOrbit;
+    public AUVDashboardController dashboardController;
+    public GameObject hudRootObject;
+    public GameObject waypointObject;
+    public GameObject ukfMarkerObject;
+
+    [Header("V3.5 Overlays & Modes")]
+    public bool showEngineeringVectors = true;
+    public bool presentationMode = false;
+    public int inspectedZoneIndex = -1; // -1 = None, 0..5 = 6 Zones
+
+    private static readonly string[] PersistentRootNames =
+    {
+        "AUV_Digital_Twin",
+        "AUV_HUD",
+        "Main Camera",
+        "Target_Waypoint",
+        "UKF_Marker"
+    };
+
+    private static readonly Vector3[] ZoneLocalOffsets =
+    {
+        new Vector3(0f, 0f, 1.05f),   // Zone 0: Bow Acoustic Cone & Strobe
+        new Vector3(0f, 0f, 0.48f),   // Zone 1: VBS Bladder & DVL Assembly
+        new Vector3(-0.305f, 0f, 0.42f), // Zone 2: Side Ducted Fans (x4)
+        new Vector3(-0.08f, 0f, -0.10f), // Zone 3: Cutaway Bay & PCM-D50
+        new Vector3(0f, 0f, -1.04f),  // Zone 4: X-Stern Control Fins
+        new Vector3(0f, 0f, -1.24f)   // Zone 5: Kort Shroud & Main Prop
+    };
+
+    private static readonly string[] ZoneDescriptions =
+    {
+        "Zone 1 (Bow): 25 kHz DRFM acoustic transducer nose cone & dorsal strobe.",
+        "Zone 2 (Control): Forward titanium VBS bladder tank (+/-5 L) & gimbaled 4-beam DVL.",
+        "Zone 3 (Lateral): 4x symmetric flush ducted fans (+/-0.42 m) delivering 140 N sway / 38.5 N*m yaw.",
+        "Zone 4 (Avionics): Port cutaway electronics rack, Sony PCM-D50 recorder & 6-DOF CNC IMU.",
+        "Zone 5 (Stern Fins): 4x swept NACA-0012 X-stern planes with Hadamard differential mixing.",
+        "Zone 6 (Propulsion): Main aft 6-blade skewed bronze rotor inside hydro Kort nozzle (+/-2200 RPM)."
+    };
+
+    private Transform overlayRoot;
+    private LineRenderer axisNorthLine, axisEastLine, axisDownLine, velVectorLine, ndoVectorLine;
+    private LineRenderer inspectRingLine;
+
+    private bool prePresUkfState = true;
+    private bool prePresDvlState = true;
+
+    public string ActiveZoneDescription =>
+        inspectedZoneIndex >= 0 && inspectedZoneIndex < ZoneDescriptions.Length
+            ? ZoneDescriptions[inspectedZoneIndex]
+            : "Select a vehicle zone (Bow / VBS / Fans / Avionics / Fins / Prop) to inspect.";
+
+    /// <summary>
+    /// Guard called by Awake() of persistent components so freshly loaded scene duplicates
+    /// terminate cleanly before binding UDP ports or registering duplicate HUD panels.
+    /// </summary>
+    public static bool IsDuplicateSceneObject(GameObject candidate)
+    {
+        if (Instance == null || candidate == null) return false;
+        GameObject root = candidate.transform.root.gameObject;
+        if (root == Instance.gameObject ||
+            root == Instance.hudRootObject ||
+            (Instance.cameraOrbit != null && root == Instance.cameraOrbit.transform.root.gameObject) ||
+            root == Instance.waypointObject ||
+            root == Instance.ukfMarkerObject)
+        {
+            return false;
+        }
+        foreach (string n in PersistentRootNames)
+        {
+            if (root.name == n) return true;
+        }
+        return false;
+    }
+
+    void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            gameObject.SetActive(false);
+            Destroy(gameObject);
+            return;
+        }
+
+        Instance = this;
+        DontDestroyOnLoad(transform.root.gameObject);
+        ResolveAndPersistCoreObjects();
+        BuildEngineeringOverlays();
+    }
+
+    void OnEnable()
+    {
+        SceneManager.sceneLoaded += OnSceneLoaded;
+    }
+
+    void OnDisable()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+    }
+
+    private void ResolveAndPersistCoreObjects()
+    {
+        if (telemetryClient == null) telemetryClient = GetComponent<AUV_Telemetry_Client>();
+        if (visualRig == null) visualRig = GetComponent<AUVVisualRig>();
+
+        if (cameraOrbit == null)
+        {
+            Camera cam = Camera.main;
+            if (cam != null) cameraOrbit = cam.GetComponent<CameraOrbit>();
+            if (cameraOrbit == null) cameraOrbit = FindAnyObjectByType<CameraOrbit>();
+        }
+        if (cameraOrbit != null)
+        {
+            DontDestroyOnLoad(cameraOrbit.transform.root.gameObject);
+            if (cameraOrbit.target == null) cameraOrbit.target = transform;
+        }
+
+        if (hudRootObject == null) hudRootObject = GameObject.Find("AUV_HUD");
+        if (hudRootObject != null)
+        {
+            DontDestroyOnLoad(hudRootObject);
+            if (dashboardController == null) dashboardController = hudRootObject.GetComponent<AUVDashboardController>();
+        }
+
+        if (waypointObject == null) waypointObject = GameObject.Find("Target_Waypoint");
+        if (waypointObject != null) DontDestroyOnLoad(waypointObject);
+
+        if (ukfMarkerObject == null) ukfMarkerObject = GameObject.Find("UKF_Marker");
+        if (ukfMarkerObject != null) DontDestroyOnLoad(ukfMarkerObject);
+
+        if (telemetryClient != null)
+        {
+            if (waypointObject != null && telemetryClient.waypointMarker == null)
+                telemetryClient.waypointMarker = waypointObject.transform;
+            if (ukfMarkerObject != null && telemetryClient.ukfMarker == null)
+                telemetryClient.ukfMarker = ukfMarkerObject.transform;
+        }
+    }
+
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        if (Instance != this) return;
+
+        // Destroy any non-persistent copies brought in by the newly loaded scene asset
+        List<GameObject> roots = new List<GameObject>();
+        scene.GetRootGameObjects(roots);
+        foreach (GameObject go in roots)
+        {
+            if (IsDuplicateSceneObject(go))
+            {
+                go.SetActive(false);
+                Destroy(go);
+            }
+        }
+
+        // Bind newly loaded OceanWaveSurface to our persistent telemetry client
+        OceanWaveSurface waveSurf = FindAnyObjectByType<OceanWaveSurface>();
+        if (waveSurf != null && telemetryClient != null)
+        {
+            waveSurf.telemetryClient = telemetryClient;
+        }
+
+        // Adapt camera clear color and depth envelope for the loaded environment cleanly
+        ApplySceneEnvironmentSettings(scene.name);
+
+        if (dashboardController != null)
+        {
+            dashboardController.OnEnvironmentSceneChanged(scene.name);
+        }
+    }
+
+    private void ApplySceneEnvironmentSettings(string sceneName)
+    {
+        Camera cam = cameraOrbit != null ? cameraOrbit.GetComponent<Camera>() : Camera.main;
+        if (telemetryClient == null) return;
+
+        if (sceneName == "CoastalShowcase")
+        {
+            if (cam != null) cam.backgroundColor = new Color(0.06f, 0.42f, 0.56f);
+            telemetryClient.SyncDepthForSceneSwitch(4.5f, 1.5f, 10.5f);
+            InspectZone(-1);
+        }
+        else if (sceneName == "DeepUnderwater")
+        {
+            if (cam != null) cam.backgroundColor = new Color(0.008f, 0.045f, 0.095f);
+            telemetryClient.SyncDepthForSceneSwitch(68f, 20f, 112f);
+            InspectZone(-1);
+        }
+        else if (sceneName == "EngineeringInspection")
+        {
+            if (cam != null) cam.backgroundColor = new Color(0.07f, 0.11f, 0.16f);
+            telemetryClient.SyncDepthForSceneSwitch(2.2f, 1.5f, 6.0f);
+            if (visualRig != null) visualRig.SetVariant(AUVVisualRig.VisualVariant.EnhancedRestored);
+            InspectZone(3);
+        }
+        else // SampleScene (Open Ocean)
+        {
+            if (cam != null) cam.backgroundColor = new Color(0.02f, 0.14f, 0.25f);
+            telemetryClient.SyncDepthForSceneSwitch(50f, 2f, 70f);
+            InspectZone(-1);
+        }
+    }
+
+    public void SwitchEnvironmentScene(string sceneName)
+    {
+        if (SceneManager.GetActiveScene().name == sceneName) return;
+        if (Application.CanStreamedLevelBeLoaded(sceneName))
+        {
+            SceneManager.LoadScene(sceneName);
+        }
+        else
+        {
+            Debug.LogWarning($"[SimulationSessionManager] Scene '{sceneName}' is not registered in Build Settings. Run MarineDigitalTwin -> V3.3 Build All Presentation Assets.");
+        }
+    }
+
+    public void TogglePresentationMode()
+    {
+        SetPresentationMode(!presentationMode);
+    }
+
+    public void SetPresentationMode(bool enabled)
+    {
+        presentationMode = enabled;
+        if (enabled)
+        {
+            if (telemetryClient != null)
+            {
+                prePresUkfState = telemetryClient.showUkfMarker;
+                telemetryClient.showUkfMarker = false;
+            }
+            if (visualRig != null)
+            {
+                prePresDvlState = visualRig.showDvlBeams;
+                visualRig.showDvlBeams = false;
+            }
+        }
+        else
+        {
+            if (telemetryClient != null) telemetryClient.showUkfMarker = prePresUkfState;
+            if (visualRig != null) visualRig.showDvlBeams = prePresDvlState;
+        }
+        if (hudRootObject != null && dashboardController != null)
+        {
+            dashboardController.SetPresentationOverlayHidden(enabled);
+        }
+    }
+
+    public void InspectZone(int zoneIndex)
+    {
+        inspectedZoneIndex = zoneIndex;
+        if (zoneIndex >= 0 && zoneIndex < ZoneLocalOffsets.Length && cameraOrbit != null)
+        {
+            cameraOrbit.SetPreset(zoneIndex == 3 || zoneIndex == 1
+                ? CameraOrbit.CameraPreset.CutawayClose
+                : (zoneIndex == 0 ? CameraOrbit.CameraPreset.BowSonar : CameraOrbit.CameraPreset.PortSide));
+        }
+    }
+
+    private void BuildEngineeringOverlays()
+    {
+        GameObject root = new GameObject("V35_Engineering_Overlays");
+        root.transform.SetParent(transform, false);
+        overlayRoot = root.transform;
+
+        Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+        axisNorthLine = CreateVectorLine("Axis_North", new Color(0.98f, 0.30f, 0.28f, 0.85f), 0.022f, unlit);
+        axisEastLine = CreateVectorLine("Axis_East", new Color(0.28f, 0.96f, 0.45f, 0.85f), 0.022f, unlit);
+        axisDownLine = CreateVectorLine("Axis_Down", new Color(0.30f, 0.62f, 1.0f, 0.85f), 0.022f, unlit);
+        velVectorLine = CreateVectorLine("Vec_Velocity", new Color(0.14f, 0.94f, 1.0f, 0.95f), 0.032f, unlit);
+        ndoVectorLine = CreateVectorLine("Vec_NDO_Dist", new Color(0.98f, 0.68f, 0.16f, 0.95f), 0.030f, unlit);
+
+        GameObject ringGo = new GameObject("Zone_Inspect_Ring");
+        ringGo.transform.SetParent(overlayRoot, false);
+        inspectRingLine = ringGo.AddComponent<LineRenderer>();
+        inspectRingLine.useWorldSpace = false;
+        inspectRingLine.loop = true;
+        inspectRingLine.positionCount = 28;
+        inspectRingLine.startWidth = 0.016f;
+        inspectRingLine.endWidth = 0.016f;
+        if (unlit != null)
+            inspectRingLine.sharedMaterial = new Material(unlit) { color = new Color(0.22f, 0.96f, 0.86f, 0.92f) };
+        for (int i = 0; i < 28; i++)
+        {
+            float ang = (i / 28f) * Mathf.PI * 2f;
+            inspectRingLine.SetPosition(i, new Vector3(0f, Mathf.Cos(ang) * 0.28f, Mathf.Sin(ang) * 0.28f));
+        }
+        ringGo.SetActive(false);
+    }
+
+    private LineRenderer CreateVectorLine(string name, Color col, float width, Shader unlit)
+    {
+        GameObject go = new GameObject(name);
+        go.transform.SetParent(overlayRoot, false);
+        LineRenderer lr = go.AddComponent<LineRenderer>();
+        lr.useWorldSpace = true;
+        lr.positionCount = 2;
+        lr.startWidth = width;
+        lr.endWidth = width * 0.45f;
+        if (unlit != null) lr.sharedMaterial = new Material(unlit) { color = col };
+        return lr;
+    }
+
+    void Update()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Keyboard.current != null && Keyboard.current.f1Key.wasPressedThisFrame)
+        {
+            TogglePresentationMode();
+        }
+#endif
+        UpdateEngineeringOverlays();
+    }
+
+    private void UpdateEngineeringOverlays()
+    {
+        if (overlayRoot == null) return;
+        bool showVec = showEngineeringVectors && !presentationMode;
+        bool showRing = inspectedZoneIndex >= 0 && inspectedZoneIndex < ZoneLocalOffsets.Length && !presentationMode;
+
+        axisNorthLine.enabled = showVec;
+        axisEastLine.enabled = showVec;
+        axisDownLine.enabled = showVec;
+        velVectorLine.enabled = showVec;
+        ndoVectorLine.enabled = showVec;
+        inspectRingLine.gameObject.SetActive(showRing);
+
+        if (showRing)
+        {
+            inspectRingLine.transform.localPosition = ZoneLocalOffsets[inspectedZoneIndex];
+            inspectRingLine.transform.localRotation = Quaternion.Euler(0f, Mathf.Sin(Time.time * 2.4f) * 14f, 0f);
+        }
+
+        if (!showVec || telemetryClient == null) return;
+
+        Vector3 center = transform.position;
+        axisNorthLine.SetPosition(0, center); axisNorthLine.SetPosition(1, center + Vector3.forward * 1.35f);
+        axisEastLine.SetPosition(0, center); axisEastLine.SetPosition(1, center + Vector3.right * 1.15f);
+        axisDownLine.SetPosition(0, center); axisDownLine.SetPosition(1, center + Vector3.down * 1.05f);
+
+        AUV_Telemetry_Client.TelemetrySnapshot snap = telemetryClient.GetSnapshot();
+        // Body velocity (u=forward, v=right, w=down) mapped to Unity world direction
+        Vector3 bodyVelUnity = transform.TransformDirection(new Vector3(snap.bodyVelocity.y, -snap.bodyVelocity.z, snap.bodyVelocity.x));
+        if (bodyVelUnity.magnitude > 0.03f)
+        {
+            velVectorLine.SetPosition(0, center);
+            velVectorLine.SetPosition(1, center + bodyVelUnity.normalized * Mathf.Clamp(bodyVelUnity.magnitude * 0.85f, 0.35f, 2.6f));
+        }
+        else
+        {
+            velVectorLine.enabled = false;
+        }
+
+        Vector3 ndoUnity = transform.TransformDirection(new Vector3(snap.ndoDisturbance.y, -snap.ndoDisturbance.z, snap.ndoDisturbance.x));
+        if (ndoUnity.magnitude > 1.5f)
+        {
+            ndoVectorLine.SetPosition(0, center);
+            ndoVectorLine.SetPosition(1, center + ndoUnity.normalized * Mathf.Clamp(ndoUnity.magnitude * 0.025f, 0.35f, 2.4f));
+        }
+        else
+        {
+            ndoVectorLine.enabled = false;
+        }
+    }
+}

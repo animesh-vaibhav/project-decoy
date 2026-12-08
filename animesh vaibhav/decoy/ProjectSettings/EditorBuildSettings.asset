@@ -11,6 +11,12 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/CoastalShowcase.unity
     guid: 24afc1a61c11dd54290219f3d77a2beb
+  - enabled: 1
+    path: Assets/Scenes/DeepUnderwater.unity
+    guid: 43b15d2c1462aae43b83a7e23448f430
+  - enabled: 1
+    path: Assets/Scenes/EngineeringInspection.unity
+    guid: a10c9fe52439e9f439cd3f41d4a79d53
   m_configObjects:
     com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

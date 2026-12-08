@@ -2,18 +2,18 @@ Shader "Custom/LightweightOcean"
 {
     Properties
     {
-        _ShallowColor ("Shallow Water Color", Color) = (0.08, 0.58, 0.66, 0.82)
-        _DeepColor ("Deep Water Color", Color) = (0.02, 0.14, 0.28, 0.92)
-        _SkyColor ("Sky / Zenith Tint", Color) = (0.62, 0.86, 0.99, 1.0)
-        _FoamColor ("Crest & Shore Foam Color", Color) = (0.88, 0.97, 1.0, 1.0)
+        _ShallowColor ("Shallow Water Color", Color) = (0.07, 0.48, 0.56, 0.80)
+        _DeepColor ("Deep Pelagic Color", Color) = (0.015, 0.11, 0.22, 0.92)
+        _SkyColor ("Horizon / Sky Tint", Color) = (0.54, 0.78, 0.92, 1.0)
+        _FoamColor ("Crest & Shore Foam Color", Color) = (0.86, 0.94, 0.98, 1.0)
         _WaveHeight ("Wave Height (m)", Float) = 0.6
         _WavePeriod ("Wave Period (s)", Float) = 6.5
         _WaveDirRad ("Wave Direction (rad)", Float) = 0.785
         _SimTime ("Simulation Time (s)", Float) = 0.0
         _SeabedY ("Seabed Y (m)", Float) = -75.0
-        _FresnelPower ("Fresnel Power", Range(1.0, 8.0)) = 4.2
-        _Smoothness ("Surface Specular Power", Range(16.0, 256.0)) = 136.0
-        _CausticsStrength ("Caustics Intensity", Range(0.0, 1.5)) = 0.55
+        _FresnelPower ("Fresnel Power", Range(1.0, 8.0)) = 4.6
+        _Smoothness ("Surface Specular Power", Range(32.0, 384.0)) = 180.0
+        _CausticsStrength ("Caustics Intensity", Range(0.0, 1.5)) = 0.50
     }
 
     SubShader
@@ -23,6 +23,7 @@ Shader "Custom/LightweightOcean"
             "RenderType" = "Transparent"
             "Queue" = "Transparent"
             "RenderPipeline" = "UniversalPipeline"
+            "IgnoreProjector" = "True"
         }
 
         Blend SrcAlpha OneMinusSrcAlpha
@@ -35,9 +36,11 @@ Shader "Custom/LightweightOcean"
             Tags { "LightMode" = "UniversalForward" }
 
             HLSLPROGRAM
+            #pragma target 2.0
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 3.0
+            #pragma multi_compile_instancing
+            #pragma multi_compile_fog
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -60,15 +63,35 @@ Shader "Custom/LightweightOcean"
             struct Attributes
             {
                 float4 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct Varyings
             {
-                float4 positionCS : SV_POSITION;
-                float3 positionWS : TEXCOORD0;
-                float3 normalWS   : TEXCOORD1;
+                float4 positionCS  : SV_POSITION;
+                float3 positionWS  : TEXCOORD0;
+                float3 normalWS    : TEXCOORD1;
                 float  crestFactor : TEXCOORD2;
+                float  fogFactor   : TEXCOORD3;
+                UNITY_VERTEX_OUTPUT_STEREO
             };
+
+            // Loop-free multi-phase organic caustic network (SM 2.0 safe)
+            float OrganicOceanCaustics(float2 p, float t)
+            {
+                float2 warp = float2(
+                    sin(p.y * 0.72 + t * 0.65),
+                    cos(p.x * 0.68 - t * 0.58)
+                ) * 0.55;
+                float2 q = p + warp;
+                float c1 = abs(sin(q.x * 1.15 + q.y * 0.85 + t * 0.90));
+                float c2 = abs(sin(q.x * -0.92 + q.y * 1.34 - t * 1.08));
+                float c3 = abs(cos(q.x * 1.55 - q.y * 1.12 + t * 0.76));
+                float r1 = pow(saturate(1.0 - c1), 4.0);
+                float r2 = pow(saturate(1.0 - c2), 4.0);
+                float r3 = pow(saturate(1.0 - c3), 4.0);
+                return saturate((r1 + r2 + 0.75 * r3) * 0.65);
+            }
 
             void EvaluateGerstnerWave(
                 float2 xz, float2 dir, float amp, float omega, float steepness, float time,
@@ -80,7 +103,6 @@ Shader "Custom/LightweightOcean"
                 float c = cos(phase);
 
                 float q = clamp(steepness / max(0.001, k * amp * 4.0), 0.0, 0.35);
-
                 disp.x += q * amp * dir.x * c;
                 disp.y += amp * s;
                 disp.z += q * amp * dir.y * c;
@@ -90,98 +112,107 @@ Shader "Custom/LightweightOcean"
                 tangentZ += float3(-q * dir.x * dir.y * wa * s, dir.y * wa * c, -q * dir.y * dir.y * wa * s);
             }
 
-            float EvaluateCausticWeb(float2 p, float t)
-            {
-                float a = sin(p.x * 0.55 + t * 1.1) * cos(p.y * 0.52 - t * 0.9);
-                float b = sin(p.x * 0.85 - p.y * 0.72 + t * 1.45);
-                return pow(saturate(1.0 - abs(a + b * 0.5)), 4.0);
-            }
-
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
+                UNITY_SETUP_INSTANCE_ID(IN);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(OUT);
+
                 float3 posWS = TransformObjectToWorld(IN.positionOS.xyz);
                 float2 xz = posWS.xz;
 
                 float baseAmp = max(0.02, 0.48 * _WaveHeight);
                 float baseOmega = 6.2831853 / max(1.2, _WavePeriod);
                 float2 d0 = normalize(float2(sin(_WaveDirRad), cos(_WaveDirRad)));
-                float2 d1 = normalize(float2(sin(_WaveDirRad + 0.42), cos(_WaveDirRad + 0.42)));
-                float2 d2 = normalize(float2(sin(_WaveDirRad - 0.55), cos(_WaveDirRad - 0.55)));
-                float2 d3 = normalize(float2(sin(_WaveDirRad + 1.15), cos(_WaveDirRad + 1.15)));
+                float2 d1 = normalize(float2(sin(_WaveDirRad + 0.44), cos(_WaveDirRad + 0.44)));
+                float2 d2 = normalize(float2(sin(_WaveDirRad - 0.58), cos(_WaveDirRad - 0.58)));
+                float2 d3 = normalize(float2(sin(_WaveDirRad + 1.18), cos(_WaveDirRad + 1.18)));
 
-                float3 disp = float3(0, 0, 0);
-                float3 tx = float3(1, 0, 0);
-                float3 tz = float3(0, 0, 1);
+                float3 disp = float3(0.0, 0.0, 0.0);
+                float3 tx = float3(1.0, 0.0, 0.0);
+                float3 tz = float3(0.0, 0.0, 1.0);
 
-                EvaluateGerstnerWave(xz, d0, baseAmp * 0.58, baseOmega * 1.00, 0.45, _SimTime, disp, tx, tz);
-                EvaluateGerstnerWave(xz, d1, baseAmp * 0.24, baseOmega * 1.42, 0.35, _SimTime, disp, tx, tz);
-                EvaluateGerstnerWave(xz, d2, baseAmp * 0.12, baseOmega * 1.95, 0.28, _SimTime, disp, tx, tz);
-                EvaluateGerstnerWave(xz, d3, baseAmp * 0.06, baseOmega * 2.70, 0.22, _SimTime, disp, tx, tz);
+                EvaluateGerstnerWave(xz, d0, baseAmp * 0.56, baseOmega * 1.00, 0.44, _SimTime, disp, tx, tz);
+                EvaluateGerstnerWave(xz, d1, baseAmp * 0.25, baseOmega * 1.44, 0.34, _SimTime, disp, tx, tz);
+                EvaluateGerstnerWave(xz, d2, baseAmp * 0.13, baseOmega * 1.98, 0.28, _SimTime, disp, tx, tz);
+                EvaluateGerstnerWave(xz, d3, baseAmp * 0.06, baseOmega * 2.85, 0.22, _SimTime, disp, tx, tz);
 
                 posWS += disp;
-                float3 nWS = normalize(cross(tz, tx));
+                float3 nWS = SafeNormalize(cross(tz, tx) + float3(0.0, 0.0001, 0.0));
 
                 OUT.positionWS = posWS;
                 OUT.positionCS = TransformWorldToHClip(posWS);
                 OUT.normalWS = nWS;
                 OUT.crestFactor = saturate((disp.y / max(0.05, baseAmp)) * 0.5 + 0.35);
+                OUT.fogFactor = ComputeFogFactor(OUT.positionCS.z);
                 return OUT;
             }
 
-            half4 frag(Varyings IN, half facing : VFACE) : SV_Target
+            half4 frag(Varyings IN) : SV_Target
             {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(IN);
                 float2 p = IN.positionWS.xz;
                 float t = _SimTime;
 
-                float r1 = sin(p.x * 0.95 + p.y * 0.65 - t * 1.8) * 0.042;
-                float r2 = cos(p.x * 1.55 - p.y * 1.25 + t * 2.3) * 0.028;
-                float3 N = normalize(IN.normalWS + float3(r1, 0.0, r2));
+                // Dual-scale capillary micro-ripples for natural broken sun glints
+                float rx = sin(p.x * 1.4 + p.y * 0.9 - t * 2.1) * 0.045 + cos(p.x * 3.7 - p.y * 2.9 + t * 3.4) * 0.022;
+                float rz = cos(p.x * 1.2 - p.y * 1.6 + t * 2.4) * 0.045 + sin(p.x * 3.2 + p.y * 4.1 - t * 3.1) * 0.022;
+                float3 N = SafeNormalize(IN.normalWS + float3(rx, 0.0, rz));
 
-                float3 V = normalize(GetWorldSpaceViewDir(IN.positionWS));
-                bool underwaterView = (facing < 0.0) || (_WorldSpaceCameraPos.y < IN.positionWS.y);
+                float3 viewVec = GetWorldSpaceViewDir(IN.positionWS);
+                float viewDist = length(viewVec);
+                float3 V = viewVec / max(viewDist, 0.001);
+                bool underwaterView = (_WorldSpaceCameraPos.y < IN.positionWS.y);
                 if (underwaterView) N = -N;
 
                 Light mainLight = GetMainLight();
-                float3 L = normalize(mainLight.direction);
-                float3 H = normalize(L + V);
+                float3 L = SafeNormalize(mainLight.direction + float3(0.0, 0.0001, 0.0));
+                float3 H = SafeNormalize(L + V);
 
                 float NdotV = saturate(dot(N, V));
-                float fresnel = pow(1.0 - NdotV, _FresnelPower);
+                float fresnel = pow(saturate(1.0 - NdotV), _FresnelPower);
                 float ndotl = saturate(dot(N, L));
-                float spec = pow(saturate(dot(N, H)), _Smoothness) * 1.35;
+
+                float broadSpec = pow(saturate(dot(N, H)), max(8.0, _Smoothness * 0.35)) * 0.28;
+                float glintSpec = pow(saturate(dot(N, H)), max(16.0, _Smoothness)) * 1.15;
 
                 float columnDepth = max(0.2, IN.positionWS.y - _SeabedY);
                 float shallowMask = exp(-columnDepth * 0.14);
-                half3 waterCol = lerp(_DeepColor.rgb, _ShallowColor.rgb, shallowMask);
+                half3 waterCol = lerp(_DeepColor.rgb, _ShallowColor.rgb, (half)shallowMask);
 
-                float caustic = EvaluateCausticWeb(p, t) * _CausticsStrength * saturate(shallowMask + 0.35);
+                float causticField = OrganicOceanCaustics(p * 0.52 + float2(t * 0.08, -t * 0.06), t);
+                float caustic = causticField * _CausticsStrength * saturate(shallowMask + 0.32);
 
                 if (underwaterView)
                 {
-                    float snell = smoothstep(0.25, 0.78, NdotV);
-                    waterCol = lerp(waterCol * 0.72, _SkyColor.rgb * 0.96, snell * 0.68);
-                    waterCol += mainLight.color.rgb * (caustic * 0.55);
+                    float snell = smoothstep(0.24, 0.80, NdotV);
+                    waterCol = lerp(waterCol * (half)0.68, _SkyColor.rgb * (half)0.88, (half)(snell * 0.62));
+                    waterCol += (half3)mainLight.color * (half)(caustic * 0.42 + glintSpec * 0.35);
                 }
                 else
                 {
-                    waterCol = lerp(waterCol, _SkyColor.rgb, fresnel * 0.74);
-                    waterCol += mainLight.color.rgb * (caustic * 0.25);
+                    waterCol = lerp(waterCol, _SkyColor.rgb, (half)(fresnel * 0.78));
+                    waterCol += (half3)mainLight.color * (half)(caustic * 0.18 + broadSpec + glintSpec);
                 }
 
-                waterCol += mainLight.color.rgb * (ndotl * 0.18 + spec * 0.95);
-                float crestFoam = smoothstep(0.76, 1.04, IN.crestFactor) * saturate(_WaveHeight * 0.68);
-                float shoreFoam = exp(-max(0.0, columnDepth - 0.15) * 1.6) * 0.75;
+                waterCol += (half3)mainLight.color * (half)(ndotl * 0.12);
+                float crestFoam = smoothstep(0.80, 1.06, IN.crestFactor) * saturate(_WaveHeight * 0.55);
+                float shoreFoam = exp(-max(0.0, columnDepth - 0.15) * 1.8) * 0.65;
                 float foamMask = saturate(crestFoam + shoreFoam);
-                waterCol = lerp(waterCol, _FoamColor.rgb, foamMask * 0.78);
+                waterCol = lerp(waterCol, _FoamColor.rgb, (half)(foamMask * 0.68));
 
-                float alpha = lerp(_DeepColor.a, _ShallowColor.a, shallowMask);
-                alpha = saturate(max(alpha, foamMask * 0.85 + fresnel * 0.25));
-                if (underwaterView) alpha = saturate(alpha * 0.80);
+                float horizonFade = saturate((viewDist - 35.0) / 95.0);
+                waterCol = lerp(waterCol, _SkyColor.rgb * (half)(underwaterView ? 0.22 : 0.92), (half)(horizonFade * 0.65));
+                waterCol = MixFog(waterCol, (half)IN.fogFactor);
+
+                half alpha = lerp(_DeepColor.a, _ShallowColor.a, (half)shallowMask);
+                alpha = saturate(max(alpha, (half)(foamMask * 0.82 + fresnel * 0.28)));
+                if (underwaterView) alpha = saturate(alpha * (half)0.78);
 
                 return half4(waterCol, alpha);
             }
             ENDHLSL
         }
     }
+    Fallback "Universal Render Pipeline/Unlit"
 }

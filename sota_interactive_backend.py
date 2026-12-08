@@ -148,8 +148,9 @@ class AUVSimulationBackend:
 
         # Observer & actuator telemetry memory
         self.paused = False
-        self.guidance_mode = "position"  # "position" or "velocity"
+        self.guidance_mode = "position"  # "position", "velocity", "attitude", or "manual"
         self.target_vel_body = np.zeros(3, dtype=np.float64)
+        self.manual_axes = np.zeros(6, dtype=np.float64)  # normalized [-1..1]: surge,sway,heave,roll,pitch,yaw
         self._depth_err_int = 0.0
         self.ndo_z = np.zeros(6, dtype=np.float64)
         self.tau_d_hat = np.zeros(6, dtype=np.float64)
@@ -338,12 +339,24 @@ class AUVSimulationBackend:
         self.target_state[2] = float(payload.get("target_z", self.target_state[2]))
 
         g_mode = payload.get("guidance_mode")
-        if g_mode in ("position", "velocity"):
+        if g_mode in ("position", "velocity", "attitude", "manual"):
             self.guidance_mode = g_mode
         if "target_vx" in payload or "target_vy" in payload or "target_vz" in payload:
             self.target_vel_body[0] = float(np.clip(payload.get("target_vx", self.target_vel_body[0]), -2.8, 2.8))
             self.target_vel_body[1] = float(np.clip(payload.get("target_vy", self.target_vel_body[1]), -1.5, 1.5))
             self.target_vel_body[2] = float(np.clip(payload.get("target_vz", self.target_vel_body[2]), -1.2, 1.2))
+        if "target_roll_deg" in payload:
+            self.target_state[3] = float(np.radians(np.clip(payload["target_roll_deg"], -45.0, 45.0)))
+        if "target_pitch_deg" in payload:
+            self.target_state[4] = float(np.radians(np.clip(payload["target_pitch_deg"], -45.0, 45.0)))
+        if "target_yaw_deg" in payload:
+            yaw_rad = float(np.radians(payload["target_yaw_deg"]))
+            self.target_state[5] = float((yaw_rad + np.pi) % (2.0 * np.pi) - np.pi)
+        for ax_idx, key in enumerate(
+            ("manual_surge", "manual_sway", "manual_heave", "manual_roll", "manual_pitch", "manual_yaw")
+        ):
+            if key in payload:
+                self.manual_axes[ax_idx] = float(np.clip(payload[key], -1.0, 1.0))
 
         temp_c = float(payload.get("temperature", self.current_env[0]))
         salinity_psu = float(payload.get("salinity", self.current_env[1]))
@@ -404,11 +417,64 @@ class AUVSimulationBackend:
             self._depth_err_int = float(np.clip(self._depth_err_int * 0.95, -25.0, 25.0))
             vbs_target = float(np.clip(-0.0015 * self.target_vel_body[2], -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL))
             self.weathervaning_active = False
-            att_err = np.array([-eta[3], -eta[4], 0.0], dtype=np.float64)
+            att_err = np.array([self.target_state[3] - eta[3], self.target_state[4] - eta[4], 0.0], dtype=np.float64)
             att_err = (att_err + np.pi) % (2.0 * np.pi) - np.pi
             nu_dot_ref = np.zeros(6, dtype=np.float64)
             nu_dot_ref[0:3] = np.array([2.2, 2.0, 2.4]) * (self.target_vel_body - nu[0:3])
             nu_dot_ref[3:6] = np.array([1.5, 1.5, 0.0]) * att_err - np.array([2.5, 3.0, 2.5]) * nu[3:6]
+        elif self.guidance_mode == "attitude":
+            # Hold XYZ softly around target waypoint while tracking user Roll/Pitch/Yaw setpoints
+            self._depth_err_int = float(np.clip(self._depth_err_int + err_pos[2] * self.dt, -25.0, 25.0))
+            vbs_target = float(
+                np.clip(-0.0020 * err_pos[2] - 0.0002 * self._depth_err_int, -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL)
+            )
+            self.weathervaning_active = False
+            err_eta = self.target_state[0:6] - eta
+            err_eta[3:6] = (err_eta[3:6] + np.pi) % (2.0 * np.pi) - np.pi
+            err_body = np.copy(err_eta)
+            err_body[0] = c_ps * err_eta[0] + s_ps * err_eta[1]
+            err_body[1] = -s_ps * err_eta[0] + c_ps * err_eta[1]
+            pos_smooth = np.tanh(err_body) * np.minimum(np.abs(err_body), 2.0)
+            pos_smooth[3:6] = np.tanh(err_body[3:6] * 2.0)  # Linear near 0 deg (zero quadratic deadband)
+            att_gains = np.array([1.0, 1.0, 1.2, 3.2, 3.2, 3.6], dtype=np.float64)
+            nu_dot_ref = att_gains * pos_smooth - self.Kd @ nu
+        elif self.guidance_mode == "manual":
+            # Direct 6-axis pilot control routed through allocator with fly-by-wire SAS (Munk-moment + attitude trim)
+            self._depth_err_int = 0.0
+            vbs_target = float(np.clip(-0.0025 * self.manual_axes[2], -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL))
+            self.weathervaning_active = False
+            manual_scales = np.array([450.0, 160.0, 60.0, 18.0, 24.0, 38.0], dtype=np.float64)
+            # Counteract rotational Munk destabilization + level roll/pitch when sticks are centered
+            c_rot_stab = fossen.compute_coriolis(nu, rho=rho)[3:6]
+            sway_sas = -45.0 * nu[1] if abs(self.manual_axes[1]) < 0.05 else -12.0 * nu[1]
+            roll_trim = -30.0 * eta[3] if abs(self.manual_axes[3]) < 0.05 else 0.0
+            pitch_trim = -42.0 * eta[4] if abs(self.manual_axes[4]) < 0.05 else 0.0
+            yaw_sas = -30.0 * nu[5] if abs(self.manual_axes[5]) < 0.05 else -8.0 * nu[5]
+            tau_manual = manual_scales * self.manual_axes - np.array([15.0, 0.0, 20.0, 6.0, 12.0, 0.0]) * nu
+            tau_manual[1] += sway_sas
+            tau_manual[3] += roll_trim
+            tau_manual[4] += pitch_trim
+            tau_manual[5] += yaw_sas
+            tau_manual[3:6] += c_rot_stab
+            # Compensate net heave buoyancy bias (g_passive[0:3]) while preserving natural metacentric Roll/Pitch stability
+            g_passive = fossen.compute_restoring_forces(eta, rho, 0.0)
+            g_passive[3:6] = 0.0
+            vbs_delta = float(np.clip(vbs_target - self.current_env[4], -fossen.VBS_PUMP_RATE * self.dt, fossen.VBS_PUMP_RATE * self.dt))
+            self.current_env[4] += vbs_delta
+            alloc = fossen.allocate_actuators(tau_manual + g_passive, nu, rho, enable_side_fans=self.enable_side_fans)
+            tau_cmd = np.copy(alloc["tau_actual"])
+            tau_cmd[0:3] = np.clip(tau_cmd[0:3], -800.0, 800.0)
+            tau_cmd[3:6] = np.clip(tau_cmd[3:6], -45.0, 45.0)
+            self.last_tau_cmd = tau_cmd
+            self.last_aft_rpm = alloc["aft_rpm"]
+            self.last_side_fan_rpm = alloc["side_fan_rpm"]
+            self.last_side_fan_rpms = alloc["side_fan_rpms"]
+            self.last_fins = alloc["fins"]
+            self.last_saturation = alloc["saturation"]
+            self.last_onnx_ms = 0.0
+            self.last_pinn_residual = 0.0
+            self.envelope_exceeded = bool(alloc["saturation"] >= 0.99)
+            return self.last_tau_cmd
         else:
             # Outer guidance: update VBS target with integral trim for zero steady-state depth error
             self._depth_err_int = float(np.clip(self._depth_err_int + err_pos[2] * self.dt, -25.0, 25.0))

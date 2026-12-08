@@ -4,7 +4,7 @@
         <!-- HEADER: Title, Connection, Envelope, Rate, Action Bar -->
         <ui:VisualElement name="top-bar" class="top-bar" picking-mode="Position">
             <ui:VisualElement class="top-left" picking-mode="Ignore">
-                <ui:Label text="MARINE DIGITAL TWIN V3.4" class="app-title" />
+                <ui:Label text="MARINE DIGITAL TWIN V3.5" class="app-title" />
                 <ui:Label name="lbl-status" text="WAITING (UDP 5006)" class="status-pill" />
                 <ui:Label name="lbl-envelope" text="NOMINAL" class="status-pill status-pill--connected" style="margin-left: 6px;" />
                 <ui:Label name="lbl-rate" text="-- Hz | -- ms" class="status-pill status-pill--muted" style="margin-left: 6px;" />
@@ -14,6 +14,9 @@
                 <ui:Button name="btn-mode-fossen" text="FOSSEN" tooltip="Fossen 6-DOF DO-MPC + NDO controller" class="hud-btn hud-btn--active" />
                 <ui:Button name="btn-mode-pinn" text="PINN ONNX" tooltip="ONNX PINN inertial/coriolis/damping model" class="hud-btn" />
                 <ui:Button name="btn-toggle-sidefans" text="4 FANS: ON" tooltip="Toggle 4 side-integrated ducted thrusters" class="hud-btn hud-btn--active" />
+                <ui:Button name="btn-record" text="REC" tooltip="Record live telemetry timeline (up to 60s)" class="hud-btn" />
+                <ui:Button name="btn-replay" text="REPLAY" tooltip="Replay recorded telemetry sequence" class="hud-btn" />
+                <ui:Button name="btn-pres-mode" text="F1: PRES" tooltip="Toggle Presentation / Engineering overlay mode (F1)" class="hud-btn" />
                 <ui:Button name="btn-reset" text="RESET" tooltip="Reset vehicle, trajectory dots, and integrator" class="hud-btn hud-btn--warn" />
                 <ui:Button name="btn-toggle-drawer" text="HIDE" tooltip="Collapse or expand left drawer" class="hud-btn" />
             </ui:VisualElement>
@@ -30,61 +33,157 @@
                 </ui:VisualElement>
 
                 <ui:ScrollView class="drawer-scroll">
-                    <!-- TAB 1: VEHICLE XYZ POSITION & VELOCITY GUIDANCE -->
+                    <!-- TAB 1: POSITION, VELOCITY, ORIENTATION & 6-DOF MANUAL PILOT -->
                     <ui:VisualElement name="tab-pane-guidance" class="tab-pane">
-                        <ui:Label text="CONTROL MODE" class="section-header section-header--first" />
+                        <ui:Label text="GUIDANCE / PILOT MODE" class="section-header section-header--first" />
                         <ui:VisualElement class="btn-row">
-                            <ui:Button name="btn-guid-pos" text="POS HOLD (XYZ)" class="hud-btn hud-btn--active" />
-                            <ui:Button name="btn-guid-vel" text="VEL TRACK (UVW)" class="hud-btn" />
+                            <ui:Button name="btn-guid-pos" text="POS (XYZ)" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-guid-vel" text="VEL (UVW)" class="hud-btn" />
+                            <ui:Button name="btn-guid-att" text="ORIENT (RPY)" class="hud-btn" />
+                            <ui:Button name="btn-guid-man" text="MANUAL 6DOF" class="hud-btn" />
                         </ui:VisualElement>
 
+                        <!-- POSITION TARGET (SLIDER + DIRECT NUMERIC INPUT) -->
                         <ui:VisualElement name="pane-pos-sliders">
                             <ui:Label text="POSITION TARGET (NED, METERS)" class="section-header" />
                             <ui:VisualElement class="slider-row">
                                 <ui:VisualElement class="slider-header">
-                                    <ui:Label text="North X [-30..30]" class="slider-name" />
-                                    <ui:Label name="val-target-x" text="0.0 m" class="slider-val" />
+                                    <ui:Label text="North X [-30..30 m]" class="slider-name" />
+                                    <ui:FloatField name="num-target-x" value="0" class="hud-num-field" />
                                 </ui:VisualElement>
                                 <ui:Slider name="sld-target-x" low-value="-30" high-value="30" value="0" class="hud-slider" />
                             </ui:VisualElement>
                             <ui:VisualElement class="slider-row">
                                 <ui:VisualElement class="slider-header">
-                                    <ui:Label text="East Y [-30..30]" class="slider-name" />
-                                    <ui:Label name="val-target-y" text="0.0 m" class="slider-val" />
+                                    <ui:Label text="East Y [-30..30 m]" class="slider-name" />
+                                    <ui:FloatField name="num-target-y" value="0" class="hud-num-field" />
                                 </ui:VisualElement>
                                 <ui:Slider name="sld-target-y" low-value="-30" high-value="30" value="0" class="hud-slider" />
                             </ui:VisualElement>
                             <ui:VisualElement class="slider-row">
                                 <ui:VisualElement class="slider-header">
-                                    <ui:Label text="Depth Z [2..70]" class="slider-name" />
-                                    <ui:Label name="val-target-z" text="50.0 m" class="slider-val" />
+                                    <ui:Label text="Depth Z [2..112 m]" class="slider-name" />
+                                    <ui:FloatField name="num-target-z" value="50" class="hud-num-field" />
                                 </ui:VisualElement>
-                                <ui:Slider name="sld-target-z" low-value="2" high-value="70" value="50" class="hud-slider" />
+                                <ui:Slider name="sld-target-z" low-value="2" high-value="112" value="50" class="hud-slider" />
                             </ui:VisualElement>
                         </ui:VisualElement>
 
+                        <!-- VELOCITY TARGET -->
                         <ui:VisualElement name="pane-vel-sliders" class="hidden">
                             <ui:Label text="BODY VELOCITY SETPOINT (M/S)" class="section-header" />
                             <ui:VisualElement class="slider-row">
                                 <ui:VisualElement class="slider-header">
                                     <ui:Label text="Surge u_ref [-2.5..2.5]" class="slider-name" />
-                                    <ui:Label name="val-vel-x" text="0.00 m/s" class="slider-val" />
+                                    <ui:FloatField name="num-vel-x" value="0" class="hud-num-field" />
                                 </ui:VisualElement>
                                 <ui:Slider name="sld-vel-x" low-value="-2.5" high-value="2.5" value="0" class="hud-slider" />
                             </ui:VisualElement>
                             <ui:VisualElement class="slider-row">
                                 <ui:VisualElement class="slider-header">
                                     <ui:Label text="Sway v_ref [-1.2..1.2]" class="slider-name" />
-                                    <ui:Label name="val-vel-y" text="0.00 m/s" class="slider-val" />
+                                    <ui:FloatField name="num-vel-y" value="0" class="hud-num-field" />
                                 </ui:VisualElement>
                                 <ui:Slider name="sld-vel-y" low-value="-1.2" high-value="1.2" value="0" class="hud-slider" />
                             </ui:VisualElement>
                             <ui:VisualElement class="slider-row">
                                 <ui:VisualElement class="slider-header">
                                     <ui:Label text="Heave w_ref [-1.0..1.0]" class="slider-name" />
-                                    <ui:Label name="val-vel-z" text="0.00 m/s" class="slider-val" />
+                                    <ui:FloatField name="num-vel-z" value="0" class="hud-num-field" />
                                 </ui:VisualElement>
                                 <ui:Slider name="sld-vel-z" low-value="-1.0" high-value="1.0" value="0" class="hud-slider" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+
+                        <!-- ATTITUDE / ORIENTATION TARGET -->
+                        <ui:VisualElement name="pane-att-sliders" class="hidden">
+                            <ui:Label text="ORIENTATION SETPOINT (DEG)" class="section-header" />
+                            <ui:VisualElement class="slider-row">
+                                <ui:VisualElement class="slider-header">
+                                    <ui:Label text="Roll Phi [-35..35 deg]" class="slider-name" />
+                                    <ui:FloatField name="num-att-roll" value="0" class="hud-num-field" />
+                                </ui:VisualElement>
+                                <ui:Slider name="sld-att-roll" low-value="-35" high-value="35" value="0" class="hud-slider" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="slider-row">
+                                <ui:VisualElement class="slider-header">
+                                    <ui:Label text="Pitch Theta [-35..35]" class="slider-name" />
+                                    <ui:FloatField name="num-att-pitch" value="0" class="hud-num-field" />
+                                </ui:VisualElement>
+                                <ui:Slider name="sld-att-pitch" low-value="-35" high-value="35" value="0" class="hud-slider" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="slider-row">
+                                <ui:VisualElement class="slider-header">
+                                    <ui:Label text="Yaw Psi [-180..180]" class="slider-name" />
+                                    <ui:FloatField name="num-att-yaw" value="0" class="hud-num-field" />
+                                </ui:VisualElement>
+                                <ui:Slider name="sld-att-yaw" low-value="-180" high-value="180" value="0" class="hud-slider" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="btn-row">
+                                <ui:Button name="btn-att-level" text="LEVEL (R=0, P=0)" class="hud-btn" />
+                                <ui:Button name="btn-att-zero" text="RESET ORIENTATION" class="hud-btn" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+
+                        <!-- MANUAL 6-AXIS THRUST & KEYBOARD / GAMEPAD STATUS -->
+                        <ui:VisualElement name="pane-manual-sliders" class="hidden">
+                            <ui:VisualElement class="info-box">
+                                <ui:Label name="lbl-input-device" text="Keyboard + HUD (Gamepad Ready)" class="info-box__title" />
+                                <ui:Label text="KB: W/S Surge | Q/E Sway | A/D Yaw | Space/Ctrl Heave | I/K Pitch | J/L Roll" class="info-box__body" />
+                                <ui:Label text="PAD: L-Stick Surge/Sway | R-Stick Yaw/Pitch | LT/RT Heave | LB/RB Roll" class="info-box__body" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="btn-row">
+                                <ui:Button name="btn-man-fwd" text="SURGE+" class="hud-btn" />
+                                <ui:Button name="btn-man-rev" text="SURGE-" class="hud-btn" />
+                                <ui:Button name="btn-man-port" text="PORT" class="hud-btn" />
+                                <ui:Button name="btn-man-stbd" text="STBD" class="hud-btn" />
+                                <ui:Button name="btn-man-yawl" text="YAW L" class="hud-btn" />
+                                <ui:Button name="btn-man-yawr" text="YAW R" class="hud-btn" />
+                                <ui:Button name="btn-man-up" text="ASCEND" class="hud-btn" />
+                                <ui:Button name="btn-man-down" text="DIVE" class="hud-btn" />
+                                <ui:Button name="btn-man-zero" text="ALL STOP (0)" class="hud-btn hud-btn--warn" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="slider-row">
+                                <ui:VisualElement class="slider-header">
+                                    <ui:Label text="Manual Surge [-1..1]" class="slider-name" />
+                                    <ui:Label name="val-man-surge" text="0.00" class="slider-val" />
+                                </ui:VisualElement>
+                                <ui:Slider name="sld-man-surge" low-value="-1" high-value="1" value="0" class="hud-slider" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="slider-row">
+                                <ui:VisualElement class="slider-header">
+                                    <ui:Label text="Manual Sway [-1..1]" class="slider-name" />
+                                    <ui:Label name="val-man-sway" text="0.00" class="slider-val" />
+                                </ui:VisualElement>
+                                <ui:Slider name="sld-man-sway" low-value="-1" high-value="1" value="0" class="hud-slider" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="slider-row">
+                                <ui:VisualElement class="slider-header">
+                                    <ui:Label text="Manual Heave [-1..1]" class="slider-name" />
+                                    <ui:Label name="val-man-heave" text="0.00" class="slider-val" />
+                                </ui:VisualElement>
+                                <ui:Slider name="sld-man-heave" low-value="-1" high-value="1" value="0" class="hud-slider" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="slider-row">
+                                <ui:VisualElement class="slider-header">
+                                    <ui:Label text="Manual Yaw [-1..1]" class="slider-name" />
+                                    <ui:Label name="val-man-yaw" text="0.00" class="slider-val" />
+                                </ui:VisualElement>
+                                <ui:Slider name="sld-man-yaw" low-value="-1" high-value="1" value="0" class="hud-slider" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="slider-row">
+                                <ui:VisualElement class="slider-header">
+                                    <ui:Label text="Manual Pitch [-1..1]" class="slider-name" />
+                                    <ui:Label name="val-man-pitch" text="0.00" class="slider-val" />
+                                </ui:VisualElement>
+                                <ui:Slider name="sld-man-pitch" low-value="-1" high-value="1" value="0" class="hud-slider" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="slider-row">
+                                <ui:VisualElement class="slider-header">
+                                    <ui:Label text="Manual Roll [-1..1]" class="slider-name" />
+                                    <ui:Label name="val-man-roll" text="0.00" class="slider-val" />
+                                </ui:VisualElement>
+                                <ui:Slider name="sld-man-roll" low-value="-1" high-value="1" value="0" class="hud-slider" />
                             </ui:VisualElement>
                         </ui:VisualElement>
 
@@ -96,7 +195,7 @@
                         </ui:VisualElement>
                     </ui:VisualElement>
 
-                    <!-- TAB 2: OCEAN, CURRENTS, WAVES & CTD -->
+                    <!-- TAB 2: OCEAN, POLAR/CARTESIAN CURRENTS, WAVES & CTD -->
                     <ui:VisualElement name="tab-pane-ocean" class="tab-pane hidden">
                         <ui:Label text="ENVIRONMENTAL PRESETS" class="section-header section-header--first" />
                         <ui:VisualElement class="btn-row">
@@ -105,10 +204,18 @@
                             <ui:Button name="btn-env-storm" text="STORM" class="hud-btn hud-btn--warn" />
                         </ui:VisualElement>
 
-                        <ui:Label text="CURRENTS &amp; FORCES" class="section-header" />
+                        <ui:Label text="OCEAN CURRENT (POLAR &amp; NED)" class="section-header" />
                         <ui:VisualElement class="slider-row">
                             <ui:VisualElement class="slider-header">
-                                <ui:Label text="Current N / E (m/s)" class="slider-name" />
+                                <ui:Label text="Speed [0..2.2] | Bearing deg" class="slider-name" />
+                                <ui:Label name="val-curr-polar" text="0.00 m/s @ 0 deg" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-curr-spd" low-value="0" high-value="2.2" value="0" class="hud-slider" />
+                            <ui:Slider name="sld-curr-dir" low-value="0" high-value="360" value="0" class="hud-slider" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Current Vx / Vy (m/s)" class="slider-name" />
                                 <ui:Label name="val-curr-vx" text="0.00 / 0.00" class="slider-val" />
                             </ui:VisualElement>
                             <ui:Slider name="sld-curr-vx" low-value="-2.5" high-value="2.5" value="0" class="hud-slider" />
@@ -116,7 +223,7 @@
                         </ui:VisualElement>
                         <ui:VisualElement class="slider-row">
                             <ui:VisualElement class="slider-header">
-                                <ui:Label text="Disturbance Fx / Fy (N)" class="slider-name" />
+                                <ui:Label text="External Dist Fx / Fy (N)" class="slider-name" />
                                 <ui:Label name="val-dist-fx" text="0 / 0 N" class="slider-val" />
                             </ui:VisualElement>
                             <ui:Slider name="sld-dist-fx" low-value="-80" high-value="80" value="0" class="hud-slider" />
@@ -176,7 +283,7 @@
                         <ui:Label text="Uses live Mackenzie seawater sound speed c(T,S,z) for decoy delay and Doppler offset." class="hint-caption" />
                     </ui:VisualElement>
 
-                    <!-- TAB 4: CAMERA, TRAIL, BUBBLES, RIG & SCENES -->
+                    <!-- TAB 4: CAMERA, TRAIL, COMPONENT INSPECTOR, SCENES & QUALITY -->
                     <ui:VisualElement name="tab-pane-view" class="tab-pane hidden">
                         <ui:Label text="CAMERA (RMB ORBIT | MMB PAN)" class="section-header section-header--first" />
                         <ui:VisualElement class="btn-row">
@@ -192,11 +299,39 @@
                             <ui:Button name="btn-cam-reset" text="RESET" class="hud-btn" />
                         </ui:VisualElement>
 
-                        <ui:Label text="TRAIL &amp; BUBBLES" class="section-header" />
+                        <ui:Label text="MULTI-SCENE ENVIRONMENTS (PERSISTENT)" class="section-header" />
+                        <ui:VisualElement class="btn-row">
+                            <ui:Button name="btn-scene-ocean" text="OPEN OCEAN" class="hud-btn" />
+                            <ui:Button name="btn-scene-coastal" text="SHALLOW SEA" class="hud-btn" />
+                            <ui:Button name="btn-scene-deep" text="DEEP ABYSS" class="hud-btn" />
+                            <ui:Button name="btn-scene-inspect" text="INSPECT LAB" class="hud-btn" />
+                        </ui:VisualElement>
+
+                        <ui:Label text="COMPONENT ZONE INSPECTOR" class="section-header" />
+                        <ui:VisualElement class="btn-row">
+                            <ui:Button name="btn-zone-clr" text="CLR" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-zone-0" text="1:BOW" class="hud-btn" />
+                            <ui:Button name="btn-zone-1" text="2:VBS/DVL" class="hud-btn" />
+                            <ui:Button name="btn-zone-2" text="3:4-FANS" class="hud-btn" />
+                            <ui:Button name="btn-zone-3" text="4:PCM/IMU" class="hud-btn" />
+                            <ui:Button name="btn-zone-4" text="5:X-FINS" class="hud-btn" />
+                            <ui:Button name="btn-zone-5" text="6:PROP" class="hud-btn" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="info-box">
+                            <ui:Label name="lbl-zone-desc" text="Select a vehicle zone to inspect CAD hardware." class="info-box__body" />
+                        </ui:VisualElement>
+
+                        <ui:Label text="TRAIL, OVERLAYS &amp; QUALITY" class="section-header" />
                         <ui:VisualElement class="btn-row">
                             <ui:Button name="btn-trail-style" text="TRAIL: ENG" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-clear-trail" text="CLR TRAIL" class="hud-btn" />
                             <ui:Button name="btn-toggle-bubbles" text="BUBBLES: ON" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-toggle-vectors" text="VECTORS: ON" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-toggle-variant" text="HULL: CUTAWAY" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-toggle-dvl" text="DVL: ON" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-toggle-ukf" text="UKF: ON" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-toggle-raw" text="SMOOTH" class="hud-btn" />
+                            <ui:Button name="btn-quality-tier" text="QUAL: LOW" class="hud-btn hud-btn--active" />
                         </ui:VisualElement>
                         <ui:VisualElement class="slider-row">
                             <ui:VisualElement class="slider-header">
@@ -204,21 +339,6 @@
                                 <ui:Label name="val-trail-len" text="56 dots" class="slider-val" />
                             </ui:VisualElement>
                             <ui:Slider name="sld-trail-len" low-value="12" high-value="84" value="56" class="hud-slider" />
-                        </ui:VisualElement>
-
-                        <ui:Label text="VEHICLE RIG &amp; QUALITY PROFILE" class="section-header" />
-                        <ui:VisualElement class="btn-row">
-                            <ui:Button name="btn-toggle-variant" text="HULL: CUTAWAY" class="hud-btn hud-btn--active" />
-                            <ui:Button name="btn-toggle-dvl" text="DVL: ON" class="hud-btn hud-btn--active" />
-                            <ui:Button name="btn-toggle-ukf" text="UKF: ON" class="hud-btn hud-btn--active" />
-                            <ui:Button name="btn-toggle-raw" text="SMOOTH" class="hud-btn" />
-                            <ui:Button name="btn-quality-tier" text="QUAL: MED" class="hud-btn hud-btn--active" />
-                        </ui:VisualElement>
-
-                        <ui:Label text="SCENARIO ENVIRONMENT" class="section-header" />
-                        <ui:VisualElement class="btn-row">
-                            <ui:Button name="btn-scene-ocean" text="OPEN OCEAN (50m)" class="hud-btn" />
-                            <ui:Button name="btn-scene-coastal" text="COASTAL BAY" class="hud-btn" />
                         </ui:VisualElement>
                     </ui:VisualElement>
                 </ui:ScrollView>

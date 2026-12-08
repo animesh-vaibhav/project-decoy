@@ -1,0 +1,8 @@
+# V3.5 Changelog
+
+- **Git Preservation**: Created immutable tag `v3.4-current-presentation` and active branch `v3.5-realism-interaction`.
+- **Stage 1–2 (Audit & Research)**: Audited Unity `251,561` triangles / `233` draw calls and `PC_RPAsset` BRG warnings; documented thruster symmetry & MIT URP ocean options (`V35_CURRENT_PROJECT_AUDIT.md`, `V35_IMPROVEMENT_RESEARCH.md`, `V35_THRUSTER_LAYOUT.md`).
+- **Stage 3 (Vehicle & Propulsion Symmetry)**: Aligned `sota_auv_generator.py` and `AUVVisualRig.cs` to `±0.42 m` flush horizontal (`0°` cant) 4 side ducted fans (`35 N × 4 = 140 N`), refined VBS tank/fill light/NACA guide vanes (`V35_VEHICLE_RECONSTRUCTION.md`).
+- **Stage 4 (Ocean, Caustics & URP Tuning)**: Upgraded `LightweightOcean.shader` with 2-octave Voronoi caustics & tight glitter specular; created `SandySeabedCaustics.shader` & organic rock builder (`AUVMasterworkMeshes.BuildOrganicRockMesh`); tuned `PC_RPAsset.asset`.
+- **Stage 5 (Persistent Multi-Scene Session)**: Created `SimulationSessionManager.cs` (`DontDestroyOnLoad`, duplicate prevention, 3D vectors, 6-zone callout ring, `F1` Presentation Mode); expanded `V33PresentationBuilder.cs` to generate `DeepUnderwater.unity` and `EngineeringInspection.unity` and register all 4 build scenes.
+- **Stage 6–7 (Backend Guidance, Input System & Dashboard)**: Added `"attitude"` (RPY) and `"manual"` (6-DOF fly-by-wire SAS) modes in `sota_interactive_backend.py` + `tests/test_backend.py`; created `AUVManualInputController.cs` (Keyboard + hot-plug Gamepad); extended `AUV_Telemetry_Client.cs` (RPY/Manual packets, 60s Record/Replay); upgraded `AUVDashboard.uxml/.uss/.cs` with direct `FloatField` numeric entry, Polar current sync, 4-scene switcher, and 6-zone inspector.

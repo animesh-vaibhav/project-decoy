@@ -16,6 +16,8 @@ public static class V33PresentationBuilder
 {
     private const string SampleScenePath = "Assets/Scenes/SampleScene.unity";
     private const string CoastalScenePath = "Assets/Scenes/CoastalShowcase.unity";
+    private const string DeepScenePath = "Assets/Scenes/DeepUnderwater.unity";
+    private const string InspectionScenePath = "Assets/Scenes/EngineeringInspection.unity";
     private const string ComparisonScenePath = "Assets/Scenes/VisualLab/VehicleComparison.unity";
     private const string BubbleLabScenePath = "Assets/Scenes/VisualLab/BubbleWakeLab.unity";
 
@@ -45,21 +47,23 @@ public static class V33PresentationBuilder
         // 2. Bake Masterwork Prefabs from AUV_Digital_Twin (AUV_Original untouched)
         BakeMasterworkPrefabs();
 
-        // 3. Build CoastalShowcase.unity from SampleScene baseline
+        // 3. Build CoastalShowcase, DeepUnderwater & EngineeringInspection scenes from SampleScene baseline
         BuildCoastalShowcaseScene();
+        BuildDeepUnderwaterScene();
+        BuildEngineeringInspectionScene();
 
         // 4. Build/Refresh VehicleComparison.unity & BubbleWakeLab.unity
         BuildVehicleComparisonScene();
         BuildBubbleWakeLabScene();
 
-        // 5. Register open-ocean + coastal scenes in Build Settings so scene switch works in Play mode
+        // 5. Register all 4 interactive operational scenes in Build Settings
         RegisterBuildScenes();
 
         // Restore SampleScene open & ready
         EditorSceneManager.OpenScene(SampleScenePath, OpenSceneMode.Single);
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
-        Debug.Log("[V3.3] Built persistent Masterwork prefabs, lighting, BubbleWakeLab, VehicleComparison, and CoastalShowcase cleanly.");
+        Debug.Log("[V3.5] Built Masterwork prefabs, persistent rig wiring, SampleScene, CoastalShowcase, DeepUnderwater, EngineeringInspection, and VisualLab scenes.");
     }
 
     private static void UpgradeSampleSceneLightingAndAuv()
@@ -78,6 +82,11 @@ public static class V33PresentationBuilder
                 rig.EnsureRigBuilt();
                 rig.ApplyVariantState();
             }
+
+            if (auvGo.GetComponent<SimulationSessionManager>() == null)
+                auvGo.AddComponent<SimulationSessionManager>();
+            if (auvGo.GetComponent<AUVManualInputController>() == null)
+                auvGo.AddComponent<AUVManualInputController>();
 
             // Lightweight OnAwake ReflectionProbe for crisp bronze/glass PBR highlights (zero per-frame cost)
             Transform existingProbe = auvGo.transform.Find("AUV_Reflection_Probe");
@@ -132,7 +141,16 @@ public static class V33PresentationBuilder
         {
             ows.coastalMode = false;
             ows.seabedY = -75f;
-            ows.gridResolution = 56;
+            ows.gridResolution = 32;
+            Material openOceanMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Environment/OceanSurfaceMat.mat")
+                                 ?? AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/RenderingV37/Ocean/Ocean_V37_Lightweight.mat");
+            Material fallbackMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/RenderingV37/Ocean/Ocean_URP_TransparentFallback.mat");
+            if (openOceanMat != null)
+            {
+                ows.oceanSurfaceMaterial = openOceanMat;
+                ows.GetComponent<MeshRenderer>().sharedMaterial = openOceanMat;
+            }
+            if (fallbackMat != null) ows.fallbackOceanMaterial = fallbackMat;
         }
     }
 
@@ -149,71 +167,86 @@ public static class V33PresentationBuilder
         int matIdx = 0;
         int texIdx = 0;
 
-        foreach (var mf in rootGo.GetComponentsInChildren<MeshFilter>(true))
+        AssetDatabase.StartAssetEditing();
+        try
         {
-            Mesh m = mf.sharedMesh;
-            if (m == null || AssetDatabase.Contains(m)) continue;
-            if (!savedMeshes.TryGetValue(m, out Mesh persisted))
+            foreach (var mf in rootGo.GetComponentsInChildren<MeshFilter>(true))
             {
-                string safeName = SanitizeAssetName(string.IsNullOrEmpty(m.name) ? $"Mesh_{meshIdx}" : m.name);
-                string path = $"{GeneratedRoot}/Meshes/{safeName}_{meshIdx++}.asset";
-                AssetDatabase.DeleteAsset(path);
-                AssetDatabase.CreateAsset(m, path);
-                persisted = m;
-                savedMeshes[m] = persisted;
-            }
-            mf.sharedMesh = persisted;
-        }
-
-        foreach (var r in rootGo.GetComponentsInChildren<Renderer>(true))
-        {
-            Material mat = r.sharedMaterial;
-            if (mat == null || AssetDatabase.Contains(mat)) continue;
-            if (!savedMats.TryGetValue(mat, out Material persistedMat))
-            {
-                if (mat.HasProperty("_BaseMap") && mat.GetTexture("_BaseMap") is Texture2D tex && !AssetDatabase.Contains(tex))
+                Mesh m = mf.sharedMesh;
+                if (m == null || AssetDatabase.Contains(m)) continue;
+                if (!savedMeshes.TryGetValue(m, out Mesh persisted))
                 {
-                    if (!savedTex.TryGetValue(tex, out Texture2D pTex))
-                    {
-                        string tPath = $"{GeneratedRoot}/Texture_{texIdx++}.asset";
-                        AssetDatabase.DeleteAsset(tPath);
-                        AssetDatabase.CreateAsset(tex, tPath);
-                        pTex = tex;
-                        savedTex[tex] = pTex;
-                    }
-                    mat.SetTexture("_BaseMap", pTex);
+                    string safeName = SanitizeAssetName(string.IsNullOrEmpty(m.name) ? $"Mesh_{meshIdx}" : m.name);
+                    string path = $"{GeneratedRoot}/Meshes/{safeName}_{meshIdx++}.asset";
+                    persisted = CreateOrUpdateAsset(m, path);
+                    savedMeshes[m] = persisted;
                 }
+                mf.sharedMesh = persisted;
+            }
 
-                if (mat.HasProperty("_BumpMap") && mat.GetTexture("_BumpMap") is Texture2D normTex && !AssetDatabase.Contains(normTex))
+            foreach (var r in rootGo.GetComponentsInChildren<Renderer>(true))
+            {
+                Material mat = r.sharedMaterial;
+                if (mat == null || AssetDatabase.Contains(mat)) continue;
+                if (!savedMats.TryGetValue(mat, out Material persistedMat))
                 {
-                    if (!savedTex.TryGetValue(normTex, out Texture2D pNorm))
+                    if (mat.HasProperty("_BaseMap") && mat.GetTexture("_BaseMap") is Texture2D tex && !AssetDatabase.Contains(tex))
                     {
-                        string nPath = $"{GeneratedRoot}/HullNormal_{texIdx++}.png";
-                        System.IO.File.WriteAllBytes(nPath, normTex.EncodeToPNG());
-                        AssetDatabase.ImportAsset(nPath);
-                        if (AssetImporter.GetAtPath(nPath) is TextureImporter ti)
+                        if (!savedTex.TryGetValue(tex, out Texture2D pTex))
                         {
-                            ti.textureType = TextureImporterType.NormalMap;
-                            ti.wrapMode = TextureWrapMode.Repeat;
-                            ti.SaveAndReimport();
+                            string tPath = $"{GeneratedRoot}/Texture_{texIdx++}.asset";
+                            pTex = CreateOrUpdateAsset(tex, tPath);
+                            savedTex[tex] = pTex;
                         }
-                        pNorm = AssetDatabase.LoadAssetAtPath<Texture2D>(nPath);
-                        savedTex[normTex] = pNorm;
+                        mat.SetTexture("_BaseMap", pTex);
                     }
-                    mat.SetTexture("_BumpMap", pNorm);
-                }
 
-                string safeName = SanitizeAssetName($"{r.gameObject.name}_{matIdx}");
-                string mPath = $"{GeneratedRoot}/Materials/{safeName}.mat";
-                matIdx++;
-                AssetDatabase.DeleteAsset(mPath);
-                AssetDatabase.CreateAsset(mat, mPath);
-                persistedMat = mat;
-                savedMats[mat] = persistedMat;
+                    if (mat.HasProperty("_BumpMap") && mat.GetTexture("_BumpMap") is Texture2D normTex && !AssetDatabase.Contains(normTex))
+                    {
+                        if (!savedTex.TryGetValue(normTex, out Texture2D pNorm))
+                        {
+                            string nPath = $"{GeneratedRoot}/HullNormal_{texIdx++}.png";
+                            System.IO.File.WriteAllBytes(nPath, normTex.EncodeToPNG());
+                            AssetDatabase.ImportAsset(nPath);
+                            if (AssetImporter.GetAtPath(nPath) is TextureImporter ti)
+                            {
+                                ti.textureType = TextureImporterType.NormalMap;
+                                ti.wrapMode = TextureWrapMode.Repeat;
+                                ti.SaveAndReimport();
+                            }
+                            pNorm = AssetDatabase.LoadAssetAtPath<Texture2D>(nPath);
+                            savedTex[normTex] = pNorm;
+                        }
+                        mat.SetTexture("_BumpMap", pNorm);
+                    }
+
+                    string safeName = SanitizeAssetName($"{r.gameObject.name}_{matIdx}");
+                    string mPath = $"{GeneratedRoot}/Materials/{safeName}.mat";
+                    matIdx++;
+                    persistedMat = CreateOrUpdateAsset(mat, mPath);
+                    savedMats[mat] = persistedMat;
+                }
+                r.sharedMaterial = persistedMat;
             }
-            r.sharedMaterial = persistedMat;
+        }
+        finally
+        {
+            AssetDatabase.StopAssetEditing();
         }
         AssetDatabase.SaveAssets();
+    }
+
+    private static T CreateOrUpdateAsset<T>(T instance, string assetPath) where T : Object
+    {
+        T existing = AssetDatabase.LoadAssetAtPath<T>(assetPath);
+        if (existing != null)
+        {
+            EditorUtility.CopySerialized(instance, existing);
+            EditorUtility.SetDirty(existing);
+            return existing;
+        }
+        AssetDatabase.CreateAsset(instance, assetPath);
+        return instance;
     }
 
     private static string SanitizeAssetName(string raw)
@@ -287,15 +320,23 @@ public static class V33PresentationBuilder
             if (orbit != null) orbit.distance = 3.25f;
         }
 
-        // Disable deep -75m grid plane & build sunlit sandy bay seabed at y = -11 m
+        // Disable deep -75m grid plane & build sunlit sandy bay seabed at y = -11 m with organic caustics
         GameObject deepPlane = GameObject.Find("Plane");
         if (deepPlane != null) deepPlane.SetActive(false);
 
         Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-        Material sandMat = new Material(lit);
-        sandMat.SetColor("_BaseColor", new Color(0.76f, 0.69f, 0.52f));
-        sandMat.SetFloat("_Smoothness", 0.22f);
-        AssetDatabase.CreateAsset(sandMat, $"{GeneratedRoot}/Materials/CoastalSand.mat");
+        Shader sandShader = Shader.Find("Custom/SandySeabedCaustics") ?? lit;
+        Material sandMat = new Material(sandShader);
+        if (sandShader.name == "Custom/SandySeabedCaustics")
+        {
+            sandMat.SetFloat("_CausticsIntensity", 0.52f);
+        }
+        else
+        {
+            sandMat.SetColor("_BaseColor", new Color(0.76f, 0.69f, 0.52f));
+            sandMat.SetFloat("_Smoothness", 0.22f);
+        }
+        sandMat = CreateOrUpdateAsset(sandMat, $"{GeneratedRoot}/Materials/CoastalSand.mat");
 
         GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Plane);
         floor.name = "Sandy_Coastal_Seabed";
@@ -304,24 +345,31 @@ public static class V33PresentationBuilder
         floor.GetComponent<MeshRenderer>().sharedMaterial = sandMat;
 
         Material rockMat = new Material(lit);
-        rockMat.SetColor("_BaseColor", new Color(0.32f, 0.36f, 0.38f));
-        rockMat.SetFloat("_Smoothness", 0.30f);
-        AssetDatabase.CreateAsset(rockMat, $"{GeneratedRoot}/Materials/CoastalReefRock.mat");
+        rockMat.SetColor("_BaseColor", new Color(0.38f, 0.37f, 0.33f));
+        rockMat.SetFloat("_Metallic", 0.04f);
+        rockMat.SetFloat("_Smoothness", 0.18f);
+        rockMat = CreateOrUpdateAsset(rockMat, $"{GeneratedRoot}/Materials/CoastalReefRock.mat");
 
         GameObject reefGroup = new GameObject("Coastal_Reef_Rocks");
         Vector3[] rockCoords = {
-            new Vector3(-7f, -10.4f, 6f), new Vector3(8f, -10.2f, 9f),
-            new Vector3(-11f, -9.8f, -5f), new Vector3(6f, -10.3f, -8f),
-            new Vector3(14f, -10.1f, 3f), new Vector3(-4f, -10.5f, 15f)
+            new Vector3(-6.2f, -10.55f, 5.4f), new Vector3(7.4f, -10.45f, 8.2f),
+            new Vector3(-10.5f, -10.15f, -4.8f), new Vector3(5.8f, -10.50f, -7.2f),
+            new Vector3(13.2f, -10.30f, 2.8f), new Vector3(-3.8f, -10.60f, 13.5f)
         };
         for (int i = 0; i < rockCoords.Length; i++)
         {
-            GameObject rk = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            rk.name = $"Reef_Boulder_{i + 1}";
+            Mesh rockMesh = AUVMasterworkMeshes.BuildOrganicRockMesh(
+                $"Coastal_Rock_{i + 1}", 17 + i * 11,
+                new Vector3(1.5f + (i % 3) * 0.55f, 0.75f + (i % 2) * 0.35f, 1.35f + ((i + 1) % 2) * 0.4f));
+            string rPath = $"{GeneratedRoot}/Meshes/Coastal_Rock_{i + 1}.asset";
+            rockMesh = CreateOrUpdateAsset(rockMesh, rPath);
+
+            GameObject rk = new GameObject($"Reef_Boulder_{i + 1}");
             rk.transform.SetParent(reefGroup.transform, false);
             rk.transform.position = rockCoords[i];
-            rk.transform.localScale = new Vector3(2.8f + (i % 3) * 0.9f, 1.4f + (i % 2) * 0.6f, 2.4f);
-            rk.GetComponent<MeshRenderer>().sharedMaterial = rockMat;
+            rk.transform.rotation = Quaternion.Euler(0f, i * 47f, 0f);
+            rk.AddComponent<MeshFilter>().sharedMesh = rockMesh;
+            rk.AddComponent<MeshRenderer>().sharedMaterial = rockMat;
         }
 
         OceanWaveSurface ows = Object.FindAnyObjectByType<OceanWaveSurface>();
@@ -329,7 +377,9 @@ public static class V33PresentationBuilder
         {
             ows.coastalMode = true;
             ows.seabedY = -11.0f;
-            ows.gridResolution = 56;
+            ows.gridResolution = 32;
+            Material fallbackMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/RenderingV37/Ocean/Ocean_URP_TransparentFallback.mat");
+            if (fallbackMat != null) ows.fallbackOceanMaterial = fallbackMat;
             Shader oceanShader = Shader.Find("Custom/LightweightOcean");
             if (oceanShader != null)
             {
@@ -337,7 +387,8 @@ public static class V33PresentationBuilder
                 cMat.SetFloat("_SeabedY", -11.0f);
                 cMat.SetColor("_ShallowColor", new Color(0.14f, 0.72f, 0.76f, 0.76f));
                 cMat.SetColor("_DeepColor", new Color(0.05f, 0.34f, 0.48f, 0.86f));
-                AssetDatabase.CreateAsset(cMat, $"{GeneratedRoot}/Materials/CoastalOceanSurface.mat");
+                cMat = CreateOrUpdateAsset(cMat, $"{GeneratedRoot}/Materials/CoastalOceanSurface.mat");
+                ows.oceanSurfaceMaterial = cMat;
                 ows.GetComponent<MeshRenderer>().sharedMaterial = cMat;
             }
         }
@@ -353,13 +404,187 @@ public static class V33PresentationBuilder
                 sun.intensity = 1.95f;
             }
         }
-        RenderSettings.ambientSkyColor = new Color(0.28f, 0.64f, 0.76f);
-        RenderSettings.ambientEquatorColor = new Color(0.14f, 0.44f, 0.56f);
-        RenderSettings.ambientGroundColor = new Color(0.18f, 0.22f, 0.18f);
-        RenderSettings.fogColor = new Color(0.06f, 0.38f, 0.50f);
-        RenderSettings.fogDensity = 0.015f;
+        // Also drive SandySeabedCaustics global _SimTime from OceanWaveSurface Update or here cleanly
+        RenderSettings.ambientSkyColor = new Color(0.24f, 0.58f, 0.70f);
+        RenderSettings.ambientEquatorColor = new Color(0.12f, 0.40f, 0.52f);
+        RenderSettings.ambientGroundColor = new Color(0.22f, 0.24f, 0.18f);
+        RenderSettings.fogColor = new Color(0.05f, 0.34f, 0.46f);
+        RenderSettings.fogDensity = 0.014f;
 
         EditorSceneManager.SaveScene(coastal, CoastalScenePath);
+    }
+
+    private static void BuildDeepUnderwaterScene()
+    {
+        Scene deep = EditorSceneManager.OpenScene(SampleScenePath, OpenSceneMode.Single);
+
+        GameObject auvGo = GameObject.Find("AUV_Digital_Twin");
+        if (auvGo != null)
+        {
+            auvGo.transform.position = new Vector3(0f, -68f, 0f);
+            auvGo.transform.rotation = Quaternion.identity;
+        }
+        GameObject wpGo = GameObject.Find("Target_Waypoint");
+        if (wpGo != null) wpGo.transform.position = new Vector3(8f, -68f, 10f);
+
+        GameObject camGo = GameObject.Find("Main Camera");
+        if (camGo != null)
+        {
+            Camera cam = camGo.GetComponent<Camera>();
+            if (cam != null)
+            {
+                cam.backgroundColor = new Color(0.008f, 0.045f, 0.095f);
+                cam.clearFlags = CameraClearFlags.SolidColor;
+            }
+            camGo.transform.position = new Vector3(-2.75f, -67.35f, 1.45f);
+            camGo.transform.LookAt(new Vector3(0f, -68f, 0f));
+        }
+
+        // Abyssal seabed at y = -120m with volcanic ridges
+        GameObject deepPlane = GameObject.Find("Plane");
+        if (deepPlane != null) deepPlane.transform.position = new Vector3(0f, -120f, 0f);
+
+        Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+        Material abyssalRockMat = new Material(lit);
+        abyssalRockMat.SetColor("_BaseColor", new Color(0.11f, 0.14f, 0.18f));
+        abyssalRockMat.SetFloat("_Smoothness", 0.12f);
+        abyssalRockMat = CreateOrUpdateAsset(abyssalRockMat, $"{GeneratedRoot}/Materials/AbyssalRock.mat");
+
+        GameObject ridgeRoot = new GameObject("Abyssal_Seabed_Features");
+        Vector3[] basaltPos = {
+            new Vector3(-11f, -118f, 9f), new Vector3(13f, -117f, -6f),
+            new Vector3(4f, -119f, 16f), new Vector3(-8f, -118f, -14f)
+        };
+        for (int i = 0; i < basaltPos.Length; i++)
+        {
+            Mesh m = AUVMasterworkMeshes.BuildOrganicRockMesh($"Abyssal_Rock_{i + 1}", 41 + i * 19,
+                new Vector3(2.8f, 2.2f, 2.6f));
+            string mPath = $"{GeneratedRoot}/Meshes/Abyssal_Rock_{i + 1}.asset";
+            m = CreateOrUpdateAsset(m, mPath);
+            GameObject r = new GameObject($"Abyssal_Outcrop_{i + 1}");
+            r.transform.SetParent(ridgeRoot.transform, false);
+            r.transform.position = basaltPos[i];
+            r.AddComponent<MeshFilter>().sharedMesh = m;
+            r.AddComponent<MeshRenderer>().sharedMaterial = abyssalRockMat;
+        }
+
+        // Lightweight drifting marine-snow particle field around operational depth
+        GameObject snowGo = new GameObject("Abyssal_Marine_Snow");
+        snowGo.transform.position = new Vector3(0f, -68f, 0f);
+        ParticleSystem ps = snowGo.AddComponent<ParticleSystem>();
+        var main = ps.main;
+        main.startLifetime = 8f;
+        main.startSpeed = 0.08f;
+        main.startSize = 0.025f;
+        main.maxParticles = 180;
+        main.startColor = new Color(0.65f, 0.88f, 1.0f, 0.35f);
+        var shape = ps.shape;
+        shape.shapeType = ParticleSystemShapeType.Box;
+        shape.scale = new Vector3(18f, 10f, 18f);
+        var em = ps.emission;
+        em.rateOverTime = 22f;
+        ParticleSystemRenderer psRend = snowGo.GetComponent<ParticleSystemRenderer>();
+        Material snowMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Environment/MarineSnowMat.mat");
+        if (snowMat != null)
+        {
+            psRend.sharedMaterial = snowMat;
+        }
+        else
+        {
+            Shader pShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+            if (pShader != null)
+            {
+                Material m = new Material(pShader);
+                m.SetColor("_BaseColor", new Color(0.70f, 0.90f, 1.0f, 0.42f));
+                AssetDatabase.CreateAsset(m, $"{GeneratedRoot}/Materials/AbyssalSnow.mat");
+                psRend.sharedMaterial = m;
+            }
+        }
+
+        OceanWaveSurface ows = Object.FindAnyObjectByType<OceanWaveSurface>();
+        if (ows != null) ows.seabedY = -120f;
+
+        GameObject sunGo = GameObject.Find("Directional Light");
+        if (sunGo != null)
+        {
+            sunGo.transform.rotation = Quaternion.Euler(65f, 210f, 0f);
+            Light sun = sunGo.GetComponent<Light>();
+            if (sun != null)
+            {
+                sun.color = new Color(0.32f, 0.56f, 0.82f);
+                sun.intensity = 0.72f;
+            }
+        }
+        RenderSettings.ambientSkyColor = new Color(0.06f, 0.14f, 0.24f);
+        RenderSettings.ambientEquatorColor = new Color(0.03f, 0.08f, 0.14f);
+        RenderSettings.ambientGroundColor = new Color(0.01f, 0.03f, 0.05f);
+        RenderSettings.fogColor = new Color(0.008f, 0.045f, 0.095f);
+        RenderSettings.fogDensity = 0.022f;
+
+        EditorSceneManager.SaveScene(deep, DeepScenePath);
+    }
+
+    private static void BuildEngineeringInspectionScene()
+    {
+        Scene insp = EditorSceneManager.OpenScene(SampleScenePath, OpenSceneMode.Single);
+
+        GameObject auvGo = GameObject.Find("AUV_Digital_Twin");
+        if (auvGo != null)
+        {
+            auvGo.transform.position = new Vector3(0f, -2.2f, 0f);
+            auvGo.transform.rotation = Quaternion.identity;
+        }
+        GameObject wpGo = GameObject.Find("Target_Waypoint");
+        if (wpGo != null) wpGo.transform.position = new Vector3(0f, -2.2f, 0f);
+
+        GameObject deepPlane = GameObject.Find("Plane");
+        if (deepPlane != null) deepPlane.SetActive(false);
+
+        // Studio dry-dock calibration deck at y = -4.0m
+        Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+        Material deckMat = new Material(lit);
+        deckMat.SetColor("_BaseColor", new Color(0.14f, 0.18f, 0.24f));
+        deckMat.SetFloat("_Metallic", 0.25f);
+        deckMat.SetFloat("_Smoothness", 0.42f);
+        deckMat = CreateOrUpdateAsset(deckMat, $"{GeneratedRoot}/Materials/InspectionDeck.mat");
+
+        GameObject deck = GameObject.CreatePrimitive(PrimitiveType.Plane);
+        deck.name = "Inspection_Calibration_Deck";
+        deck.transform.position = new Vector3(0f, -4.0f, 0f);
+        deck.transform.localScale = new Vector3(4f, 1f, 4f);
+        deck.GetComponent<MeshRenderer>().sharedMaterial = deckMat;
+
+        // Three-point inspection fill light illuminating Port cutaway clearly
+        GameObject fillGo = new GameObject("Inspection_Cutaway_KeyLight");
+        fillGo.transform.position = new Vector3(-3.2f, -0.8f, 1.2f);
+        Light fillLight = fillGo.AddComponent<Light>();
+        fillLight.type = LightType.Point;
+        fillLight.range = 10f;
+        fillLight.intensity = 2.6f;
+        fillLight.color = new Color(0.95f, 0.98f, 1.0f);
+
+        OceanWaveSurface ows = Object.FindAnyObjectByType<OceanWaveSurface>();
+        if (ows != null) ows.gameObject.SetActive(false);
+
+        GameObject camGo = GameObject.Find("Main Camera");
+        if (camGo != null)
+        {
+            Camera cam = camGo.GetComponent<Camera>();
+            if (cam != null)
+            {
+                cam.backgroundColor = new Color(0.07f, 0.11f, 0.16f);
+                cam.clearFlags = CameraClearFlags.SolidColor;
+            }
+            camGo.transform.position = new Vector3(-2.35f, -1.75f, 1.15f);
+            camGo.transform.LookAt(new Vector3(0f, -2.2f, 0f));
+        }
+
+        RenderSettings.ambientSkyColor = new Color(0.45f, 0.56f, 0.68f);
+        RenderSettings.ambientEquatorColor = new Color(0.24f, 0.30f, 0.38f);
+        RenderSettings.ambientGroundColor = new Color(0.12f, 0.14f, 0.18f);
+        RenderSettings.fogDensity = 0.002f;
+
+        EditorSceneManager.SaveScene(insp, InspectionScenePath);
     }
 
     private static void BuildVehicleComparisonScene()
@@ -474,7 +699,9 @@ public static class V33PresentationBuilder
         var list = new List<EditorBuildSettingsScene>
         {
             new EditorBuildSettingsScene(SampleScenePath, true),
-            new EditorBuildSettingsScene(CoastalScenePath, true)
+            new EditorBuildSettingsScene(CoastalScenePath, true),
+            new EditorBuildSettingsScene(DeepScenePath, true),
+            new EditorBuildSettingsScene(InspectionScenePath, true)
         };
         EditorBuildSettings.scenes = list.ToArray();
     }

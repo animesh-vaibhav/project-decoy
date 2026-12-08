@@ -473,6 +473,58 @@ public static class AUVMasterworkMeshes
     }
 
     /// <summary>
+    /// Procedural craggy multi-faceted limestone/coral boulder mesh for natural coastal reefs.
+    /// </summary>
+    public static Mesh BuildOrganicRockMesh(string name, int seed, Vector3 radii)
+    {
+        Mesh mesh = new Mesh { name = name };
+        const int stacks = 8;
+        const int slices = 12;
+        var verts = new List<Vector3>();
+        var tris = new List<int>();
+
+        for (int i = 0; i <= stacks; i++)
+        {
+            float v = (float)i / stacks;
+            float phi = v * Mathf.PI;
+            float sp = Mathf.Sin(phi);
+            float cp = Mathf.Cos(phi);
+            for (int j = 0; j <= slices; j++)
+            {
+                float theta = (float)j / slices * Mathf.PI * 2f;
+                float nx = sp * Mathf.Cos(theta);
+                float ny = cp;
+                float nz = sp * Mathf.Sin(theta);
+                // Deterministic multi-frequency craggy rock displacement
+                float disp = 0.82f
+                    + 0.14f * Mathf.Sin(nx * 3.7f + seed * 1.3f) * Mathf.Cos(nz * 4.1f - seed * 0.7f)
+                    + 0.09f * Mathf.Sin(ny * 5.2f + nx * 2.9f + seed * 2.1f);
+                // Flatten underside cleanly so boulders seat naturally on seabed sand
+                float yScaled = ny < -0.2f ? ny * 0.45f : ny;
+                verts.Add(new Vector3(nx * radii.x * disp, yScaled * radii.y * disp, nz * radii.z * disp));
+            }
+        }
+
+        int stride = slices + 1;
+        for (int i = 0; i < stacks; i++)
+        {
+            for (int j = 0; j < slices; j++)
+            {
+                int a = i * stride + j;
+                int b = a + stride;
+                tris.Add(a); tris.Add(a + 1); tris.Add(b);
+                tris.Add(a + 1); tris.Add(b + 1); tris.Add(b);
+            }
+        }
+
+        mesh.SetVertices(verts);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    /// <summary>
     /// Builds 512x512 brushed aerospace composite albedo texture with panel seams,
     /// yellow/black cutaway caution chevrons, and subtle hydrographic depth markings.
     /// </summary>

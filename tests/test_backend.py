@@ -232,6 +232,33 @@ def test_velocity_guidance_mode_and_pinn_telemetry_fields():
     assert np.isfinite(vals[41])  # last_pinn_residual
 
 
+def test_attitude_and_manual_six_axis_modes():
+    """V3.5: Orientation tracking (roll/pitch/yaw) and 6-axis manual thruster mode."""
+    b_att = AUVSimulationBackend(dt=0.05, controller_mode="fossen", enable_side_fans=True)
+    b_att.apply_ui_payload({
+        "guidance_mode": "attitude",
+        "target_roll_deg": 8.0,
+        "target_pitch_deg": -10.0,
+        "target_yaw_deg": 45.0,
+    })
+    for _ in range(240):
+        b_att.step(add_sensor_noise=False)
+    assert np.degrees(b_att.current_x[5]) == pytest.approx(45.0, abs=3.0)
+
+    b_man = AUVSimulationBackend(dt=0.05, controller_mode="fossen", enable_side_fans=True)
+    b_man.apply_ui_payload({"guidance_mode": "manual", "manual_surge": 0.7})
+    for _ in range(140):
+        b_man.step(add_sensor_noise=False)
+    assert b_man.current_x[6] > 1.35  # Forward surge from manual throttle
+    assert abs(b_man.last_aft_rpm) > 700.0
+
+    b_man.apply_ui_payload({"manual_surge": 0.0, "manual_sway": 0.6, "manual_yaw": 0.5})
+    for _ in range(60):
+        b_man.step(add_sensor_noise=False)
+    assert abs(b_man.current_x[7]) > 0.15  # Lateral sway
+    assert abs(b_man.current_x[11]) > 0.03 # Yaw rate from manual yaw
+
+
 def test_onnx_calibrated_outputs():
     """Exported sota_pinn_nndo.onnx outputs calibrated physical matrices without NaNs."""
     backend = AUVSimulationBackend(dt=0.05, controller_mode="pinn")
@@ -415,3 +442,30 @@ def test_velocity_guidance_mode_and_pinn_telemetry_fields():
     assert vals[7] == pytest.approx(0.35, abs=0.15)
     assert vals[40] >= 0.0  # last_onnx_ms
     assert np.isfinite(vals[41])  # last_pinn_residual
+
+
+def test_attitude_and_manual_six_axis_modes():
+    """V3.5: Orientation tracking (roll/pitch/yaw) and 6-axis manual thruster mode."""
+    b_att = AUVSimulationBackend(dt=0.05, controller_mode="fossen", enable_side_fans=True)
+    b_att.apply_ui_payload({
+        "guidance_mode": "attitude",
+        "target_roll_deg": 8.0,
+        "target_pitch_deg": -10.0,
+        "target_yaw_deg": 45.0,
+    })
+    for _ in range(240):
+        b_att.step(add_sensor_noise=False)
+    assert np.degrees(b_att.current_x[5]) == pytest.approx(45.0, abs=3.0)
+
+    b_man = AUVSimulationBackend(dt=0.05, controller_mode="fossen", enable_side_fans=True)
+    b_man.apply_ui_payload({"guidance_mode": "manual", "manual_surge": 0.7})
+    for _ in range(140):
+        b_man.step(add_sensor_noise=False)
+    assert b_man.current_x[6] > 1.35  # Forward surge from manual throttle
+    assert abs(b_man.last_aft_rpm) > 700.0
+
+    b_man.apply_ui_payload({"manual_surge": 0.0, "manual_sway": 0.6, "manual_yaw": 0.5})
+    for _ in range(60):
+        b_man.step(add_sensor_noise=False)
+    assert abs(b_man.current_x[7]) > 0.15  # Lateral sway
+    assert abs(b_man.current_x[11]) > 0.03 # Yaw rate from manual yaw

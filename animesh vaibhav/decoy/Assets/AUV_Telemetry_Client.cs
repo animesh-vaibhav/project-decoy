@@ -72,13 +72,22 @@ public class AUV_Telemetry_Client : MonoBehaviour
     public float smoothTime = 0.08f;
 
     // Guidance, Environment, Wave & Propulsion command state (NED coordinates)
-    private string guidanceMode = "position"; // "position" or "velocity"
+    private string guidanceMode = "position"; // "position", "velocity", "attitude", or "manual"
     private float targetX = 0f;
     private float targetY = 0f;
     private float targetDepthZ = 50f;
     private float targetVx = 0f;
     private float targetVy = 0f;
     private float targetVz = 0f;
+    private float targetRollDeg = 0f;
+    private float targetPitchDeg = 0f;
+    private float targetYawDeg = 0f;
+    private float manualSurge = 0f;
+    private float manualSway = 0f;
+    private float manualHeave = 0f;
+    private float manualRoll = 0f;
+    private float manualPitch = 0f;
+    private float manualYaw = 0f;
 
     private float currentVx = 0f;
     private float currentVy = 0f;
@@ -152,9 +161,35 @@ public class AUV_Telemetry_Client : MonoBehaviour
     private long lastPacketUtcTicks = 0;
     private bool clearTrailOnNextFrame = true;
 
+    private struct RecordedSample
+    {
+        public float simTime;
+        public Vector3 nedPos;
+        public Vector3 nedEulerRad;
+        public Vector3 bodyVel;
+        public Vector3 angVelRad;
+        public float aftRpm;
+        public Vector4 sideFanRpms;
+        public Vector4 finAnglesRad;
+        public float vbsVolM3;
+        public Vector3 thrustCmd;
+        public Vector3 ndoDist;
+    }
+
+    private const int MaxRecordSamples = 1200; // ~60s at 20 Hz
+    private readonly System.Collections.Generic.List<RecordedSample> recordedSamples =
+        new System.Collections.Generic.List<RecordedSample>(MaxRecordSamples);
+    private bool isRecording = false;
+    private bool isReplaying = false;
+    private float replayCursor = 0f;
+    private float lastRecordStamp = -1f;
+
     public float TargetX => targetX;
     public float TargetY => targetY;
     public float TargetDepthZ => targetDepthZ;
+    public float TargetRollDeg => targetRollDeg;
+    public float TargetPitchDeg => targetPitchDeg;
+    public float TargetYawDeg => targetYawDeg;
     public float WaveHeight => waveHeight;
     public float WavePeriod => wavePeriod;
     public float WaveDirectionDeg => waveDirectionDeg;
@@ -162,9 +197,18 @@ public class AUV_Telemetry_Client : MonoBehaviour
     public string GuidanceMode => guidanceMode;
     public bool EnableSideFans => enableSideFans;
     public bool IsPaused => simPaused;
+    public bool IsRecording => isRecording;
+    public bool IsReplaying => isReplaying;
+    public int RecordedCount => recordedSamples.Count;
 
     void Awake()
     {
+        if (SimulationSessionManager.IsDuplicateSceneObject(gameObject))
+        {
+            gameObject.SetActive(false);
+            Destroy(gameObject);
+            return;
+        }
         if (transform.position.y > -20f)
         {
             float zInit = Mathf.Clamp(-transform.position.y, 1.5f, 20f);
@@ -353,7 +397,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
 
     public void SetGuidanceMode(string mode)
     {
-        if (mode == "position" || mode == "velocity")
+        if (mode == "position" || mode == "velocity" || mode == "attitude" || mode == "manual")
         {
             guidanceMode = mode;
             commandDirty = true;
@@ -374,6 +418,70 @@ public class AUV_Telemetry_Client : MonoBehaviour
         targetVy = vRef;
         targetVz = wRef;
         commandDirty = true;
+    }
+
+    public void SetAttitudeTarget(float rollDeg, float pitchDeg, float yawDeg)
+    {
+        targetRollDeg = Mathf.Clamp(rollDeg, -45f, 45f);
+        targetPitchDeg = Mathf.Clamp(pitchDeg, -45f, 45f);
+        targetYawDeg = Mathf.Repeat(yawDeg + 180f, 360f) - 180f;
+        commandDirty = true;
+    }
+
+    public void SetManualControl(float surge, float sway, float heave, float roll, float pitch, float yaw)
+    {
+        manualSurge = Mathf.Clamp(surge, -1f, 1f);
+        manualSway = Mathf.Clamp(sway, -1f, 1f);
+        manualHeave = Mathf.Clamp(heave, -1f, 1f);
+        manualRoll = Mathf.Clamp(roll, -1f, 1f);
+        manualPitch = Mathf.Clamp(pitch, -1f, 1f);
+        manualYaw = Mathf.Clamp(yaw, -1f, 1f);
+        commandDirty = true;
+    }
+
+    public void SyncDepthForSceneSwitch(float defaultZ, float minZ, float maxZ)
+    {
+        float nextZ = Mathf.Clamp(defaultZ, minZ, maxZ);
+        targetX = 0f;
+        targetY = 0f;
+        targetDepthZ = nextZ;
+        pendingInitZ = nextZ;
+        commandDirty = true;
+        clearTrailOnNextFrame = true;
+        lock (telemetryLock)
+        {
+            physicalPosition = new Vector3(0f, -nextZ, 0f);
+            rawNedPosition = new Vector3(0f, 0f, nextZ);
+            rawUkfNedPos = rawNedPosition;
+            ukfUnityPosition = physicalPosition;
+        }
+    }
+
+    public void StartRecording()
+    {
+        isReplaying = false;
+        recordedSamples.Clear();
+        lastRecordStamp = -1f;
+        isRecording = true;
+    }
+
+    public void StopRecording()
+    {
+        isRecording = false;
+    }
+
+    public void StartReplay()
+    {
+        if (recordedSamples.Count < 2) return;
+        isRecording = false;
+        isReplaying = true;
+        replayCursor = 0f;
+        clearTrailOnNextFrame = true;
+    }
+
+    public void StopReplay()
+    {
+        isReplaying = false;
     }
 
     public void SetEnvironment(float cVx, float cVy, float dFx, float dFy, float tempC, float salPsu)
@@ -489,15 +597,65 @@ public class AUV_Telemetry_Client : MonoBehaviour
         Vector4 finsSnapshot;
         float vbsVolSnapshot;
 
-        lock (telemetryLock)
+        if (isReplaying && recordedSamples.Count > 1)
         {
-            targetPos = physicalPosition;
-            targetRot = physicalRotation;
-            ukfPos = ukfUnityPosition;
-            rpmSnapshot = rawAftRpm;
-            sideRpmsSnapshot = rawSideFanRpms;
-            finsSnapshot = rawFinAnglesRad;
-            vbsVolSnapshot = rawVbsVolM3;
+            replayCursor += Time.deltaTime * 20f;
+            if (replayCursor >= recordedSamples.Count) replayCursor = 0f;
+            RecordedSample sample = recordedSamples[Mathf.FloorToInt(replayCursor)];
+            targetPos = NedToUnityPosition(sample.nedPos.x, sample.nedPos.y, sample.nedPos.z);
+            targetRot = NedToUnityRotation(sample.nedEulerRad.x, sample.nedEulerRad.y, sample.nedEulerRad.z);
+            ukfPos = targetPos;
+            rpmSnapshot = sample.aftRpm;
+            sideRpmsSnapshot = sample.sideFanRpms;
+            finsSnapshot = sample.finAnglesRad;
+            vbsVolSnapshot = sample.vbsVolM3;
+            lock (telemetryLock)
+            {
+                rawNedPosition = sample.nedPos;
+                rawNedEulerRad = sample.nedEulerRad;
+                rawBodyVelocity = sample.bodyVel;
+                rawAngularVelRad = sample.angVelRad;
+                rawAftRpm = sample.aftRpm;
+                rawSideFanRpms = sample.sideFanRpms;
+                rawFinAnglesRad = sample.finAnglesRad;
+                rawVbsVolM3 = sample.vbsVolM3;
+                rawThrustCmd = sample.thrustCmd;
+                rawNdoDist = sample.ndoDist;
+                rawSimTime = sample.simTime;
+            }
+        }
+        else
+        {
+            lock (telemetryLock)
+            {
+                targetPos = physicalPosition;
+                targetRot = physicalRotation;
+                ukfPos = ukfUnityPosition;
+                rpmSnapshot = rawAftRpm;
+                sideRpmsSnapshot = rawSideFanRpms;
+                finsSnapshot = rawFinAnglesRad;
+                vbsVolSnapshot = rawVbsVolM3;
+
+                if (isRecording && rawSimTime > lastRecordStamp + 0.045f)
+                {
+                    lastRecordStamp = rawSimTime;
+                    if (recordedSamples.Count >= MaxRecordSamples) recordedSamples.RemoveAt(0);
+                    recordedSamples.Add(new RecordedSample
+                    {
+                        simTime = rawSimTime,
+                        nedPos = rawNedPosition,
+                        nedEulerRad = rawNedEulerRad,
+                        bodyVel = rawBodyVelocity,
+                        angVelRad = rawAngularVelRad,
+                        aftRpm = rawAftRpm,
+                        sideFanRpms = rawSideFanRpms,
+                        finAnglesRad = rawFinAnglesRad,
+                        vbsVolM3 = rawVbsVolM3,
+                        thrustCmd = rawThrustCmd,
+                        ndoDist = rawNdoDist
+                    });
+                }
+            }
         }
 
         if (clearTrailOnNextFrame)
@@ -533,7 +691,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
         Vector3 unityWaypointPos = NedToUnityPosition(targetX, targetY, targetDepthZ);
         if (waypointMarker != null)
         {
-            waypointMarker.gameObject.SetActive(guidanceMode == "position");
+            waypointMarker.gameObject.SetActive(!isReplaying && (guidanceMode == "position" || guidanceMode == "attitude"));
             waypointMarker.position = unityWaypointPos;
         }
 
@@ -768,7 +926,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
         pendingInitZ = -1f;
 
         string jsonPayload = FormattableString.Invariant(
-            $"{{\"guidance_mode\": \"{guidanceMode}\", \"target_x\": {targetX}, \"target_y\": {targetY}, \"target_z\": {targetDepthZ}, \"target_vx\": {targetVx}, \"target_vy\": {targetVy}, \"target_vz\": {targetVz}, \"current_vx\": {currentVx}, \"current_vy\": {currentVy}, \"dist_force_x\": {distForceX}, \"dist_force_y\": {distForceY}, \"temperature\": {waterTemperature}, \"salinity\": {waterSalinity}, \"wave_height\": {waveHeight}, \"wave_period\": {wavePeriod}, \"wave_direction_deg\": {waveDirectionDeg}, \"drfm_freq_hz\": {drfmFreqKhz * 1000f}, \"drfm_dist_m\": {drfmPhantomRange}, \"drfm_vel_mps\": {drfmPhantomSpeed}, \"controller_mode\": \"{controllerMode}\", \"enable_side_fans\": {sideFansStr}, \"paused\": {pausedStr}, \"reset_sim\": {resetStr}{initZField}}}"
+            $"{{\"guidance_mode\": \"{guidanceMode}\", \"target_x\": {targetX}, \"target_y\": {targetY}, \"target_z\": {targetDepthZ}, \"target_vx\": {targetVx}, \"target_vy\": {targetVy}, \"target_vz\": {targetVz}, \"target_roll_deg\": {targetRollDeg}, \"target_pitch_deg\": {targetPitchDeg}, \"target_yaw_deg\": {targetYawDeg}, \"manual_surge\": {manualSurge}, \"manual_sway\": {manualSway}, \"manual_heave\": {manualHeave}, \"manual_roll\": {manualRoll}, \"manual_pitch\": {manualPitch}, \"manual_yaw\": {manualYaw}, \"current_vx\": {currentVx}, \"current_vy\": {currentVy}, \"dist_force_x\": {distForceX}, \"dist_force_y\": {distForceY}, \"temperature\": {waterTemperature}, \"salinity\": {waterSalinity}, \"wave_height\": {waveHeight}, \"wave_period\": {wavePeriod}, \"wave_direction_deg\": {waveDirectionDeg}, \"drfm_freq_hz\": {drfmFreqKhz * 1000f}, \"drfm_dist_m\": {drfmPhantomRange}, \"drfm_vel_mps\": {drfmPhantomSpeed}, \"controller_mode\": \"{controllerMode}\", \"enable_side_fans\": {sideFansStr}, \"paused\": {pausedStr}, \"reset_sim\": {resetStr}{initZField}}}"
         );
         byte[] payloadBytes = Encoding.UTF8.GetBytes(jsonPayload);
         try

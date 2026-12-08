@@ -33,9 +33,13 @@ public class AUVVisualRig : MonoBehaviour
     public GameObject lod1SimpleRoot;
 
     private Light dorsalStrobe;
-    private Material strobeMat;
-    private Material pcbLedMat;
-    private readonly Material[] fanGlowMats = new Material[4];
+    private Renderer strobeRenderer;
+    private Renderer pcbLedRenderer;
+    private readonly Renderer[] fanGlowRenderers = new Renderer[4];
+    private MaterialPropertyBlock emissionMpb;
+    private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+    private float cachedSeabedY = -75f;
+    private bool seabedResolved = false;
 
     private Transform mainPropeller;
     private readonly Transform[] sideImpellers = new Transform[4]; // PF, PA, SF, SA
@@ -146,11 +150,11 @@ public class AUVVisualRig : MonoBehaviour
         Material matProjectorGlass = MakeTransparentMat(litShader, new Color(0.76f, 0.94f, 1.0f, 0.32f), 0.08f, 0.96f);
         Material matBladder = MakeTransparentMat(litShader, new Color(0.95f, 0.68f, 0.16f, 0.84f), 0.08f, 0.68f);
 
-        strobeMat = MakeLitMat(litShader, new Color(0.15f, 0.92f, 1.0f), 0.0f, 0.9f);
+        Material strobeMat = MakeLitMat(litShader, new Color(0.15f, 0.92f, 1.0f), 0.0f, 0.9f);
         strobeMat.EnableKeyword("_EMISSION");
         strobeMat.SetColor("_EmissionColor", new Color(0.2f, 2.0f, 2.6f));
 
-        pcbLedMat = MakeLitMat(litShader, new Color(0.2f, 1.0f, 0.45f), 0.0f, 0.85f);
+        Material pcbLedMat = MakeLitMat(litShader, new Color(0.2f, 1.0f, 0.45f), 0.0f, 0.85f);
         pcbLedMat.EnableKeyword("_EMISSION");
         pcbLedMat.SetColor("_EmissionColor", new Color(0.2f, 2.0f, 0.6f));
 
@@ -249,6 +253,7 @@ public class AUVVisualRig : MonoBehaviour
 
         GameObject strobeObj = CreatePrimitivePart("Dorsal_Strobe", PrimitiveType.Sphere, z1.transform,
             new Vector3(0f, 0.34f, 0.16f), Vector3.zero, Vector3.one * 0.045f, strobeMat);
+        strobeRenderer = strobeObj.GetComponent<Renderer>();
         GameObject strobeLightGo = new GameObject("Strobe_PointLight");
         strobeLightGo.transform.SetParent(strobeObj.transform, false);
         dorsalStrobe = strobeLightGo.AddComponent<Light>();
@@ -391,8 +396,9 @@ public class AUVVisualRig : MonoBehaviour
             new Vector3(-0.155f, 0.06f, -0.025f), new Vector3(22f, 0f, 0f), new Vector3(0.014f, 0.022f, 0.014f), matChrome);
         CreatePrimitivePart("PCM_Mic_R", PrimitiveType.Cylinder, z3.transform,
             new Vector3(-0.155f, 0.06f, -0.075f), new Vector3(-22f, 0f, 0f), new Vector3(0.014f, 0.022f, 0.014f), matChrome);
-        CreatePrimitivePart("PCB_Status_LED", PrimitiveType.Sphere, z3.transform,
+        GameObject pcbLedObj = CreatePrimitivePart("PCB_Status_LED", PrimitiveType.Sphere, z3.transform,
             new Vector3(-0.156f, 0.11f, -0.095f), Vector3.zero, Vector3.one * 0.018f, pcbLedMat);
+        pcbLedRenderer = pcbLedObj.GetComponent<Renderer>();
 
         // 3 Knurled SubConn Wet-Mate Bulkhead Connectors bridging Zone 3 -> Zone 4
         for (int ci = 0; ci < 3; ci++)
@@ -435,13 +441,18 @@ public class AUVVisualRig : MonoBehaviour
 
         for (int fi = 0; fi < 4; fi++)
         {
-            fanGlowMats[fi] = MakeLitMat(litShader, new Color(0.05f, 0.65f, 0.95f), 0.1f, 0.85f);
-            fanGlowMats[fi].EnableKeyword("_EMISSION");
-            fanGlowMats[fi].SetColor("_EmissionColor", Color.black);
+            Material fanGlowMat = MakeLitMat(litShader, new Color(0.05f, 0.65f, 0.95f), 0.1f, 0.85f);
+            fanGlowMat.EnableKeyword("_EMISSION");
+            fanGlowMat.SetColor("_EmissionColor", Color.black);
             sideImpellers[fi] = BuildSideDuctPod(
                 fanNames[fi], sideRoot.transform, fanPositions[fi], fanRotY[fi],
-                sideShroudMesh, sideBladeMesh, matDuctAlloy, matPropBronze, matChrome, fanGlowMats[fi],
+                sideShroudMesh, sideBladeMesh, matDuctAlloy, matPropBronze, matChrome, fanGlowMat,
                 out sideBubblePs[fi]);
+            Transform fanRoot = sideRoot.transform.Find(fanNames[fi]);
+            if (fanRoot != null)
+            {
+                fanGlowRenderers[fi] = fanRoot.Find("Intake_Glow_Ring")?.GetComponent<Renderer>();
+            }
         }
 
         // =========================================================================
@@ -569,8 +580,7 @@ public class AUVVisualRig : MonoBehaviour
                 {
                     sideImpellers[fi] = f.Find("Impeller");
                     sideBubblePs[fi] = f.Find("Side_Fan_Bubbles")?.GetComponent<ParticleSystem>();
-                    var glowMr = f.Find("Intake_Glow_Ring")?.GetComponent<MeshRenderer>();
-                    if (glowMr != null) fanGlowMats[fi] = glowMr.sharedMaterial;
+                    fanGlowRenderers[fi] = f.Find("Intake_Glow_Ring")?.GetComponent<Renderer>();
                 }
             }
         }
@@ -595,11 +605,11 @@ public class AUVVisualRig : MonoBehaviour
         Transform strobeT = enh.Find("Zone1_Bow_Acoustic_Array/Dorsal_Strobe");
         if (strobeT != null)
         {
-            strobeMat = strobeT.GetComponent<MeshRenderer>()?.sharedMaterial;
+            strobeRenderer = strobeT.GetComponent<Renderer>();
             dorsalStrobe = strobeT.Find("Strobe_PointLight")?.GetComponent<Light>();
         }
         Transform ledT = enh.Find("Zone3_Power_Avionics_Bay/PCB_Status_LED");
-        if (ledT != null) pcbLedMat = ledT.GetComponent<MeshRenderer>()?.sharedMaterial;
+        if (ledT != null) pcbLedRenderer = ledT.GetComponent<Renderer>();
 
         wakePs = enh.Find("Prop_Wake_Particles")?.GetComponent<ParticleSystem>();
         fineMistPs = enh.Find("Prop_Wake_Mist")?.GetComponent<ParticleSystem>();
@@ -667,15 +677,12 @@ public class AUVVisualRig : MonoBehaviour
         {
             float pulse = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(Time.time * 4.5f), 4f);
             dorsalStrobe.intensity = 0.4f + 2.0f * pulse;
-            if (strobeMat != null)
-            {
-                strobeMat.SetColor("_EmissionColor", new Color(0.15f, 1.0f, 1.3f) * (0.6f + 1.8f * pulse));
-            }
+            SetRendererEmission(strobeRenderer, new Color(0.15f, 1.0f, 1.3f) * (0.6f + 1.8f * pulse));
         }
-        if (pcbLedMat != null)
+        if (pcbLedRenderer != null)
         {
             float beat = (Mathf.Sin(Time.time * 8f) > 0.2f) ? 2.4f : 0.25f;
-            pcbLedMat.SetColor("_EmissionColor", new Color(0.18f, 1.0f, 0.42f) * beat);
+            SetRendererEmission(pcbLedRenderer, new Color(0.18f, 1.0f, 0.42f) * beat);
         }
 
         bool showMasterwork = activeVariant == VisualVariant.EnhancedRestored || activeVariant == VisualVariant.SimplifiedHull;
@@ -689,10 +696,10 @@ public class AUVVisualRig : MonoBehaviour
                     float degPerSec = Mathf.Clamp(rpm * 1.6f, -2800f, 2800f);
                     sideImpellers[fi].Rotate(Vector3.forward, degPerSec * Time.deltaTime, Space.Self);
                 }
-                if (fanGlowMats[fi] != null)
+                if (fanGlowRenderers[fi] != null)
                 {
                     float norm = Mathf.Clamp01(Mathf.Abs(rpm) / 1800f);
-                    fanGlowMats[fi].SetColor("_EmissionColor", new Color(0.1f, 0.75f, 1.0f) * (norm * 1.6f));
+                    SetRendererEmission(fanGlowRenderers[fi], new Color(0.1f, 0.75f, 1.0f) * (norm * 1.6f));
                 }
                 if (sideBubblePs[fi] != null)
                 {
@@ -741,7 +748,7 @@ public class AUVVisualRig : MonoBehaviour
                 new Vector3(-0.35f, -1f, -0.35f).normalized
             };
             Vector3 p0 = dvlPodOrigin.position;
-            float dy = Mathf.Max(2f, p0.y + 75f);
+            float dy = Mathf.Max(2f, p0.y - GetSeabedY());
             for (int j = 0; j < 4; j++)
             {
                 if (dvlBeams[j] == null) continue;
@@ -777,9 +784,33 @@ public class AUVVisualRig : MonoBehaviour
             if (plumbLine != null)
             {
                 plumbLine.SetPosition(0, waypointBeacon.position);
-                plumbLine.SetPosition(1, new Vector3(waypointBeacon.position.x, -75f, waypointBeacon.position.z));
+                plumbLine.SetPosition(1, new Vector3(waypointBeacon.position.x, GetSeabedY(), waypointBeacon.position.z));
             }
         }
+    }
+
+    private void SetRendererEmission(Renderer target, Color emissionColor)
+    {
+        if (target == null) return;
+        if (emissionMpb == null) emissionMpb = new MaterialPropertyBlock();
+        target.GetPropertyBlock(emissionMpb);
+        emissionMpb.SetColor(EmissionColorId, emissionColor);
+        target.SetPropertyBlock(emissionMpb);
+    }
+
+    private float GetSeabedY()
+    {
+        if (!seabedResolved)
+        {
+            seabedResolved = true;
+            GameObject seabed = GameObject.Find("Seabed") ?? GameObject.Find("SandySeabed") ?? GameObject.Find("Seafloor");
+            if (seabed != null)
+            {
+                Renderer r = seabed.GetComponent<Renderer>();
+                cachedSeabedY = r != null ? r.bounds.max.y : seabed.transform.position.y;
+            }
+        }
+        return cachedSeabedY;
     }
 
     private ParticleSystem CreateWakeBubbleSystem(

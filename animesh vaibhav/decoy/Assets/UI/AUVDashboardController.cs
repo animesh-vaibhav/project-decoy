@@ -1,12 +1,18 @@
 using System;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 
 /// <summary>
-/// V3.4 UI Toolkit Dashboard controller managing 4 tabs, Pos/Vel guidance modes,
-/// environmental presets, 8 camera modes + Focus/Reset, trail style/length/clear,
-/// bubble toggle, Quality tiers, Requested vs Actual telemetry, and 3 Painter2D graphs.
+/// V3.5 UI Toolkit Dashboard controller managing:
+/// - 4 Guidance modes (Pos XYZ, Vel UVW, Orient RPY, Manual 6-DOF)
+/// - Bi-directional Slider <-> FloatField direct numeric entry (without keyboard-hijack)
+/// - Polar + Cartesian Ocean Current controls, Waves & CTD properties
+/// - 4 Persistent Environment Scenes (Open Ocean, Shallow Sea, Deep Abyss, Inspect Lab)
+/// - 6-Zone CAD Hardware Component Inspector, 3D Engineering Vectors, F1 Presentation Mode
+/// - Live Telemetry Recording & Replay (60s ring) and 3 Painter2D graphs
 /// </summary>
 public class AUVDashboardController : MonoBehaviour
 {
@@ -14,39 +20,51 @@ public class AUVDashboardController : MonoBehaviour
     public AUV_Telemetry_Client telemetryClient;
     public CameraOrbit cameraOrbit;
     public AUVVisualRig visualRig;
+    public AUVManualInputController manualInputController;
 
     public VisualElement Root { get; private set; }
+    public bool IsTextInputFocused { get; private set; }
 
     private int boundVersion = -1;
     private bool drawerVisible = true;
-    private int qualityTier = 1; // 0=Low, 1=Med, 2=High
+    private int qualityTier = 0; // 0=Low (HP EliteBook default), 1=Med, 2=High
+    private bool syncingCurrentPolar = false;
     private AUVVisualRig.VisualVariant currentVariant = AUVVisualRig.VisualVariant.EnhancedRestored;
 
-    private Label lblStatus, lblEnvelope, lblRate;
-    private Button btnPause, btnFossen, btnPinn, btnSideFans, btnReset, btnToggleDrawer;
-    private VisualElement controlDrawer;
+    private Label lblStatus, lblEnvelope, lblRate, lblInputDevice, lblZoneDesc;
+    private Button btnPause, btnFossen, btnPinn, btnSideFans, btnRecord, btnReplay, btnPresMode, btnReset, btnToggleDrawer;
+    private VisualElement controlDrawer, telemetryCard;
 
     private readonly Button[] tabButtons = new Button[4];
     private readonly VisualElement[] tabPanes = new VisualElement[4];
 
-    private Button btnGuidPos, btnGuidVel;
-    private VisualElement panePosSliders, paneVelSliders;
+    private Button btnGuidPos, btnGuidVel, btnGuidAtt, btnGuidMan;
+    private VisualElement panePosSliders, paneVelSliders, paneAttSliders, paneManualSliders;
 
     private Slider sldTargetX, sldTargetY, sldTargetZ, sldVelX, sldVelY, sldVelZ;
-    private Slider sldCurrVx, sldCurrVy, sldWaveH, sldWaveT, sldWaveDir;
+    private Slider sldAttRoll, sldAttPitch, sldAttYaw;
+    private Slider sldManSurge, sldManSway, sldManHeave, sldManRoll, sldManPitch, sldManYaw;
+    private Slider sldCurrSpd, sldCurrDir, sldCurrVx, sldCurrVy, sldWaveH, sldWaveT, sldWaveDir;
     private Slider sldDistFx, sldDistFy, sldTemp, sldSal;
     private Slider sldDrfmFreq, sldDrfmRange, sldDrfmVel, sldTrailLen;
 
-    private Label valTargetX, valTargetY, valTargetZ, valVelX, valVelY, valVelZ;
-    private Label valCurrVx, valWaveH, valWaveDir, valDistFx, valTemp;
+    private FloatField numTargetX, numTargetY, numTargetZ, numVelX, numVelY, numVelZ;
+    private FloatField numAttRoll, numAttPitch, numAttYaw;
+
+    private Label valManSurge, valManSway, valManHeave, valManYaw, valManPitch, valManRoll;
+    private Label valCurrPolar, valCurrVx, valWaveH, valWaveDir, valDistFx, valTemp;
     private Label valDrfmFreq, valDrfmRange, valDrfmVel, valTrailLen;
 
+    private Button btnAttLevel, btnAttZero;
+    private Button btnManFwd, btnManRev, btnManPort, btnManStbd, btnManYawL, btnManYawR, btnManUp, btnManDown, btnManZero;
     private Button btnWpHover, btnWpPatrol, btnWpShallow;
     private Button btnEnvCalm, btnEnvSwell, btnEnvStorm;
     private Button btnCamOrbit, btnCamChase, btnCamSide, btnCamTop, btnCamRear, btnCamUnder, btnCamCutaway, btnCamBow, btnCamFocus, btnCamReset;
-    private Button btnTrailStyle, btnClearTrail, btnToggleBubbles;
+    private Button btnTrailStyle, btnClearTrail, btnToggleBubbles, btnToggleVectors;
     private Button btnToggleVariant, btnToggleDvl, btnToggleUkf, btnToggleRaw, btnQualityTier;
-    private Button btnSceneOcean, btnSceneCoastal;
+    private Button btnSceneOcean, btnSceneCoastal, btnSceneDeep, btnSceneInspect;
+    private Button btnZoneClr;
+    private readonly Button[] btnZones = new Button[6];
 
     private Label tPos, tReq, tVel, tAtt, tRpm, tFans4, tThrust, tNdo, tRho, tModel;
 
@@ -62,6 +80,41 @@ public class AUVDashboardController : MonoBehaviour
     private int histHead = 0;
     private float nextChartSampleTime = 0f;
 
+    private bool savedUrpDefaults;
+    private float savedRenderScale = 1.0f;
+    private float savedShadowDistance = 45f;
+    private int savedShadowCascades = 2;
+    private int savedMsaaSamples = 1;
+
+    void Awake()
+    {
+        if (SimulationSessionManager.IsDuplicateSceneObject(gameObject))
+        {
+            gameObject.SetActive(false);
+            Destroy(gameObject);
+            return;
+        }
+        if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
+        {
+            savedUrpDefaults = true;
+            savedRenderScale = urp.renderScale;
+            savedShadowDistance = urp.shadowDistance;
+            savedShadowCascades = urp.shadowCascadeCount;
+            savedMsaaSamples = urp.msaaSampleCount;
+        }
+    }
+
+    void OnDestroy()
+    {
+        if (savedUrpDefaults && GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
+        {
+            urp.renderScale = savedRenderScale;
+            urp.shadowDistance = savedShadowDistance;
+            urp.shadowCascadeCount = savedShadowCascades;
+            urp.msaaSampleCount = savedMsaaSamples;
+        }
+    }
+
     void OnEnable()
     {
         if (panelRenderer == null) panelRenderer = GetComponent<PanelRenderer>();
@@ -74,12 +127,22 @@ public class AUVDashboardController : MonoBehaviour
         boundVersion = -1;
     }
 
+    private void ResolveRuntimeRefs()
+    {
+        if (telemetryClient == null) telemetryClient = FindAnyObjectByType<AUV_Telemetry_Client>();
+        if (cameraOrbit == null) cameraOrbit = FindAnyObjectByType<CameraOrbit>();
+        if (visualRig == null) visualRig = FindAnyObjectByType<AUVVisualRig>();
+        if (manualInputController == null) manualInputController = FindAnyObjectByType<AUVManualInputController>();
+    }
+
     private void OnUIReload(PanelRenderer pr, VisualElement rootElement, int version)
     {
         if (rootElement == null || version == boundVersion) return;
         boundVersion = version;
         Root = rootElement;
+        ResolveRuntimeRefs();
         BindElements(rootElement);
+        ApplyQualityTier(qualityTier);
         PushInputsToClient();
     }
 
@@ -88,13 +151,20 @@ public class AUVDashboardController : MonoBehaviour
         lblStatus = root.Q<Label>("lbl-status");
         lblEnvelope = root.Q<Label>("lbl-envelope");
         lblRate = root.Q<Label>("lbl-rate");
+        lblInputDevice = root.Q<Label>("lbl-input-device");
+        lblZoneDesc = root.Q<Label>("lbl-zone-desc");
+
         btnPause = root.Q<Button>("btn-pause");
         btnFossen = root.Q<Button>("btn-mode-fossen");
         btnPinn = root.Q<Button>("btn-mode-pinn");
         btnSideFans = root.Q<Button>("btn-toggle-sidefans");
+        btnRecord = root.Q<Button>("btn-record");
+        btnReplay = root.Q<Button>("btn-replay");
+        btnPresMode = root.Q<Button>("btn-pres-mode");
         btnReset = root.Q<Button>("btn-reset");
         btnToggleDrawer = root.Q<Button>("btn-toggle-drawer");
         controlDrawer = root.Q<VisualElement>("control-drawer");
+        telemetryCard = root.Q<VisualElement>("telemetry-card");
 
         tabButtons[0] = root.Q<Button>("tab-btn-guidance");
         tabButtons[1] = root.Q<Button>("tab-btn-ocean");
@@ -112,15 +182,61 @@ public class AUVDashboardController : MonoBehaviour
 
         btnGuidPos = root.Q<Button>("btn-guid-pos");
         btnGuidVel = root.Q<Button>("btn-guid-vel");
+        btnGuidAtt = root.Q<Button>("btn-guid-att");
+        btnGuidMan = root.Q<Button>("btn-guid-man");
         panePosSliders = root.Q<VisualElement>("pane-pos-sliders");
         paneVelSliders = root.Q<VisualElement>("pane-vel-sliders");
+        paneAttSliders = root.Q<VisualElement>("pane-att-sliders");
+        paneManualSliders = root.Q<VisualElement>("pane-manual-sliders");
 
         sldTargetX = root.Q<Slider>("sld-target-x");
         sldTargetY = root.Q<Slider>("sld-target-y");
         sldTargetZ = root.Q<Slider>("sld-target-z");
+        numTargetX = root.Q<FloatField>("num-target-x");
+        numTargetY = root.Q<FloatField>("num-target-y");
+        numTargetZ = root.Q<FloatField>("num-target-z");
+
         sldVelX = root.Q<Slider>("sld-vel-x");
         sldVelY = root.Q<Slider>("sld-vel-y");
         sldVelZ = root.Q<Slider>("sld-vel-z");
+        numVelX = root.Q<FloatField>("num-vel-x");
+        numVelY = root.Q<FloatField>("num-vel-y");
+        numVelZ = root.Q<FloatField>("num-vel-z");
+
+        sldAttRoll = root.Q<Slider>("sld-att-roll");
+        sldAttPitch = root.Q<Slider>("sld-att-pitch");
+        sldAttYaw = root.Q<Slider>("sld-att-yaw");
+        numAttRoll = root.Q<FloatField>("num-att-roll");
+        numAttPitch = root.Q<FloatField>("num-att-pitch");
+        numAttYaw = root.Q<FloatField>("num-att-yaw");
+        btnAttLevel = root.Q<Button>("btn-att-level");
+        btnAttZero = root.Q<Button>("btn-att-zero");
+
+        sldManSurge = root.Q<Slider>("sld-man-surge");
+        sldManSway = root.Q<Slider>("sld-man-sway");
+        sldManHeave = root.Q<Slider>("sld-man-heave");
+        sldManYaw = root.Q<Slider>("sld-man-yaw");
+        sldManPitch = root.Q<Slider>("sld-man-pitch");
+        sldManRoll = root.Q<Slider>("sld-man-roll");
+        valManSurge = root.Q<Label>("val-man-surge");
+        valManSway = root.Q<Label>("val-man-sway");
+        valManHeave = root.Q<Label>("val-man-heave");
+        valManYaw = root.Q<Label>("val-man-yaw");
+        valManPitch = root.Q<Label>("val-man-pitch");
+        valManRoll = root.Q<Label>("val-man-roll");
+
+        btnManFwd = root.Q<Button>("btn-man-fwd");
+        btnManRev = root.Q<Button>("btn-man-rev");
+        btnManPort = root.Q<Button>("btn-man-port");
+        btnManStbd = root.Q<Button>("btn-man-stbd");
+        btnManYawL = root.Q<Button>("btn-man-yawl");
+        btnManYawR = root.Q<Button>("btn-man-yawr");
+        btnManUp = root.Q<Button>("btn-man-up");
+        btnManDown = root.Q<Button>("btn-man-down");
+        btnManZero = root.Q<Button>("btn-man-zero");
+
+        sldCurrSpd = root.Q<Slider>("sld-curr-spd");
+        sldCurrDir = root.Q<Slider>("sld-curr-dir");
         sldCurrVx = root.Q<Slider>("sld-curr-vx");
         sldCurrVy = root.Q<Slider>("sld-curr-vy");
         sldWaveH = root.Q<Slider>("sld-wave-h");
@@ -135,12 +251,7 @@ public class AUVDashboardController : MonoBehaviour
         sldDrfmVel = root.Q<Slider>("sld-drfm-vel");
         sldTrailLen = root.Q<Slider>("sld-trail-len");
 
-        valTargetX = root.Q<Label>("val-target-x");
-        valTargetY = root.Q<Label>("val-target-y");
-        valTargetZ = root.Q<Label>("val-target-z");
-        valVelX = root.Q<Label>("val-vel-x");
-        valVelY = root.Q<Label>("val-vel-y");
-        valVelZ = root.Q<Label>("val-vel-z");
+        valCurrPolar = root.Q<Label>("val-curr-polar");
         valCurrVx = root.Q<Label>("val-curr-vx");
         valWaveH = root.Q<Label>("val-wave-h");
         valWaveDir = root.Q<Label>("val-wave-dir");
@@ -172,13 +283,26 @@ public class AUVDashboardController : MonoBehaviour
         btnTrailStyle = root.Q<Button>("btn-trail-style");
         btnClearTrail = root.Q<Button>("btn-clear-trail");
         btnToggleBubbles = root.Q<Button>("btn-toggle-bubbles");
+        btnToggleVectors = root.Q<Button>("btn-toggle-vectors");
         btnToggleVariant = root.Q<Button>("btn-toggle-variant");
         btnToggleDvl = root.Q<Button>("btn-toggle-dvl");
         btnToggleUkf = root.Q<Button>("btn-toggle-ukf");
         btnToggleRaw = root.Q<Button>("btn-toggle-raw");
         btnQualityTier = root.Q<Button>("btn-quality-tier");
+
         btnSceneOcean = root.Q<Button>("btn-scene-ocean");
         btnSceneCoastal = root.Q<Button>("btn-scene-coastal");
+        btnSceneDeep = root.Q<Button>("btn-scene-deep");
+        btnSceneInspect = root.Q<Button>("btn-scene-inspect");
+
+        btnZoneClr = root.Q<Button>("btn-zone-clr");
+        for (int zi = 0; zi < 6; zi++)
+        {
+            int captured = zi;
+            btnZones[zi] = root.Q<Button>($"btn-zone-{zi}");
+            if (btnZones[zi] != null) btnZones[zi].clicked += () => SelectInspectZone(captured);
+        }
+        if (btnZoneClr != null) btnZoneClr.clicked += () => SelectInspectZone(-1);
 
         tPos = root.Q<Label>("t-pos");
         tReq = root.Q<Label>("t-req");
@@ -198,14 +322,28 @@ public class AUVDashboardController : MonoBehaviour
         if (chartThrust != null) chartThrust.generateVisualContent += DrawThrustChart;
         if (chartError != null) chartError.generateVisualContent += DrawErrorChart;
 
-        RegisterSlider(sldTargetX, _ => PushInputsToClient());
-        RegisterSlider(sldTargetY, _ => PushInputsToClient());
-        RegisterSlider(sldTargetZ, _ => PushInputsToClient());
-        RegisterSlider(sldVelX, _ => PushInputsToClient());
-        RegisterSlider(sldVelY, _ => PushInputsToClient());
-        RegisterSlider(sldVelZ, _ => PushInputsToClient());
-        RegisterSlider(sldCurrVx, _ => PushInputsToClient());
-        RegisterSlider(sldCurrVy, _ => PushInputsToClient());
+        BindSliderAndField(sldTargetX, numTargetX);
+        BindSliderAndField(sldTargetY, numTargetY);
+        BindSliderAndField(sldTargetZ, numTargetZ);
+        BindSliderAndField(sldVelX, numVelX);
+        BindSliderAndField(sldVelY, numVelY);
+        BindSliderAndField(sldVelZ, numVelZ);
+        BindSliderAndField(sldAttRoll, numAttRoll);
+        BindSliderAndField(sldAttPitch, numAttPitch);
+        BindSliderAndField(sldAttYaw, numAttYaw);
+
+        RegisterSlider(sldManSurge, _ => PushManualSliders());
+        RegisterSlider(sldManSway, _ => PushManualSliders());
+        RegisterSlider(sldManHeave, _ => PushManualSliders());
+        RegisterSlider(sldManRoll, _ => PushManualSliders());
+        RegisterSlider(sldManPitch, _ => PushManualSliders());
+        RegisterSlider(sldManYaw, _ => PushManualSliders());
+
+        RegisterSlider(sldCurrSpd, _ => UpdateCartesianFromPolar());
+        RegisterSlider(sldCurrDir, _ => UpdateCartesianFromPolar());
+        RegisterSlider(sldCurrVx, _ => UpdatePolarFromCartesian());
+        RegisterSlider(sldCurrVy, _ => UpdatePolarFromCartesian());
+
         RegisterSlider(sldWaveH, _ => PushInputsToClient());
         RegisterSlider(sldWaveT, _ => PushInputsToClient());
         RegisterSlider(sldWaveDir, _ => PushInputsToClient());
@@ -227,11 +365,29 @@ public class AUVDashboardController : MonoBehaviour
         if (btnFossen != null) btnFossen.clicked += () => SetControllerMode("fossen");
         if (btnPinn != null) btnPinn.clicked += () => SetControllerMode("pinn");
         if (btnSideFans != null) btnSideFans.clicked += ToggleSideFans;
+        if (btnRecord != null) btnRecord.clicked += ToggleRecord;
+        if (btnReplay != null) btnReplay.clicked += ToggleReplay;
+        if (btnPresMode != null) btnPresMode.clicked += () => { if (SimulationSessionManager.Instance != null) SimulationSessionManager.Instance.TogglePresentationMode(); };
         if (btnReset != null) btnReset.clicked += ResetSimulation;
         if (btnToggleDrawer != null) btnToggleDrawer.clicked += ToggleDrawer;
 
         if (btnGuidPos != null) btnGuidPos.clicked += () => SetGuidanceMode("position");
         if (btnGuidVel != null) btnGuidVel.clicked += () => SetGuidanceMode("velocity");
+        if (btnGuidAtt != null) btnGuidAtt.clicked += () => SetGuidanceMode("attitude");
+        if (btnGuidMan != null) btnGuidMan.clicked += () => SetGuidanceMode("manual");
+
+        if (btnAttLevel != null) btnAttLevel.clicked += () => SetAttitudePreset(0f, 0f, sldAttYaw != null ? sldAttYaw.value : 0f);
+        if (btnAttZero != null) btnAttZero.clicked += () => SetAttitudePreset(0f, 0f, 0f);
+
+        if (btnManFwd != null) btnManFwd.clicked += () => StepManualAxis(sldManSurge, 0.35f);
+        if (btnManRev != null) btnManRev.clicked += () => StepManualAxis(sldManSurge, -0.35f);
+        if (btnManPort != null) btnManPort.clicked += () => StepManualAxis(sldManSway, -0.45f);
+        if (btnManStbd != null) btnManStbd.clicked += () => StepManualAxis(sldManSway, 0.45f);
+        if (btnManYawL != null) btnManYawL.clicked += () => StepManualAxis(sldManYaw, -0.40f);
+        if (btnManYawR != null) btnManYawR.clicked += () => StepManualAxis(sldManYaw, 0.40f);
+        if (btnManUp != null) btnManUp.clicked += () => StepManualAxis(sldManHeave, -0.45f);
+        if (btnManDown != null) btnManDown.clicked += () => StepManualAxis(sldManHeave, 0.45f);
+        if (btnManZero != null) btnManZero.clicked += ZeroManualAxes;
 
         if (btnWpHover != null) btnWpHover.clicked += () => SetWaypointPreset(0f, 0f, 50f);
         if (btnWpPatrol != null) btnWpPatrol.clicked += () => SetWaypointPreset(14f, -8f, 42f);
@@ -259,22 +415,73 @@ public class AUVDashboardController : MonoBehaviour
         if (btnTrailStyle != null) btnTrailStyle.clicked += CycleTrailStyle;
         if (btnClearTrail != null) btnClearTrail.clicked += () => { if (telemetryClient != null) telemetryClient.ClearBreadcrumbs(); };
         if (btnToggleBubbles != null) btnToggleBubbles.clicked += ToggleBubbles;
+        if (btnToggleVectors != null) btnToggleVectors.clicked += ToggleVectors;
         if (btnToggleVariant != null) btnToggleVariant.clicked += CycleModelVariant;
         if (btnToggleDvl != null) btnToggleDvl.clicked += ToggleDvlBeams;
         if (btnToggleUkf != null) btnToggleUkf.clicked += ToggleUkfMarker;
         if (btnToggleRaw != null) btnToggleRaw.clicked += ToggleRawPose;
         if (btnQualityTier != null) btnQualityTier.clicked += CycleQualityTier;
+
         if (btnSceneOcean != null) btnSceneOcean.clicked += () => LoadEnvironmentScene("SampleScene");
         if (btnSceneCoastal != null) btnSceneCoastal.clicked += () => LoadEnvironmentScene("CoastalShowcase");
+        if (btnSceneDeep != null) btnSceneDeep.clicked += () => LoadEnvironmentScene("DeepUnderwater");
+        if (btnSceneInspect != null) btnSceneInspect.clicked += () => LoadEnvironmentScene("EngineeringInspection");
 
-        string curScene = SceneManager.GetActiveScene().name;
-        SetButtonActive(btnSceneOcean, curScene == "SampleScene");
-        SetButtonActive(btnSceneCoastal, curScene == "CoastalShowcase");
-        if (curScene == "CoastalShowcase" && sldTargetZ != null)
+        OnEnvironmentSceneChanged(SceneManager.GetActiveScene().name);
+    }
+
+    private void BindSliderAndField(Slider slider, FloatField field)
+    {
+        if (slider != null)
         {
-            sldTargetZ.highValue = 12f;
-            sldTargetZ.SetValueWithoutNotify(4.5f);
+            slider.RegisterValueChangedCallback(evt =>
+            {
+                if (field != null) field.SetValueWithoutNotify((float)Math.Round(evt.newValue, 2));
+                PushInputsToClient();
+            });
         }
+        if (field != null)
+        {
+            field.RegisterCallback<FocusInEvent>(_ => IsTextInputFocused = true);
+            field.RegisterCallback<FocusOutEvent>(_ => IsTextInputFocused = false);
+            field.RegisterValueChangedCallback(evt =>
+            {
+                if (slider != null)
+                {
+                    float clamped = Mathf.Clamp(evt.newValue, slider.lowValue, slider.highValue);
+                    slider.SetValueWithoutNotify(clamped);
+                }
+                PushInputsToClient();
+            });
+        }
+    }
+
+    private void UpdateCartesianFromPolar()
+    {
+        if (syncingCurrentPolar) return;
+        syncingCurrentPolar = true;
+        float spd = sldCurrSpd != null ? sldCurrSpd.value : 0f;
+        float rad = (sldCurrDir != null ? sldCurrDir.value : 0f) * Mathf.Deg2Rad;
+        float vx = spd * Mathf.Cos(rad);
+        float vy = spd * Mathf.Sin(rad);
+        if (sldCurrVx != null) sldCurrVx.SetValueWithoutNotify(vx);
+        if (sldCurrVy != null) sldCurrVy.SetValueWithoutNotify(vy);
+        syncingCurrentPolar = false;
+        PushInputsToClient();
+    }
+
+    private void UpdatePolarFromCartesian()
+    {
+        if (syncingCurrentPolar) return;
+        syncingCurrentPolar = true;
+        float vx = sldCurrVx != null ? sldCurrVx.value : 0f;
+        float vy = sldCurrVy != null ? sldCurrVy.value : 0f;
+        float spd = Mathf.Sqrt(vx * vx + vy * vy);
+        float dir = Mathf.Repeat(Mathf.Atan2(vy, vx) * Mathf.Rad2Deg, 360f);
+        if (sldCurrSpd != null) sldCurrSpd.SetValueWithoutNotify(Mathf.Min(spd, 2.2f));
+        if (sldCurrDir != null) sldCurrDir.SetValueWithoutNotify(dir);
+        syncingCurrentPolar = false;
+        PushInputsToClient();
     }
 
     public void SelectTab(int index)
@@ -286,20 +493,84 @@ public class AUVDashboardController : MonoBehaviour
         }
     }
 
+    public void SyncGuidanceModeButtons(string mode)
+    {
+        SetButtonActive(btnGuidPos, mode == "position");
+        SetButtonActive(btnGuidVel, mode == "velocity");
+        SetButtonActive(btnGuidAtt, mode == "attitude");
+        SetButtonActive(btnGuidMan, mode == "manual");
+        if (panePosSliders != null) panePosSliders.EnableInClassList("hidden", mode != "position");
+        if (paneVelSliders != null) paneVelSliders.EnableInClassList("hidden", mode != "velocity");
+        if (paneAttSliders != null) paneAttSliders.EnableInClassList("hidden", mode != "attitude");
+        if (paneManualSliders != null) paneManualSliders.EnableInClassList("hidden", mode != "manual");
+    }
+
     public void SetGuidanceMode(string mode)
     {
         if (telemetryClient != null) telemetryClient.SetGuidanceMode(mode);
-        bool isVel = mode == "velocity";
-        SetButtonActive(btnGuidPos, !isVel);
-        SetButtonActive(btnGuidVel, isVel);
-        if (panePosSliders != null) panePosSliders.EnableInClassList("hidden", isVel);
-        if (paneVelSliders != null) paneVelSliders.EnableInClassList("hidden", !isVel);
+        SyncGuidanceModeButtons(mode);
+        PushInputsToClient();
+    }
+
+    private void SetAttitudePreset(float rDeg, float pDeg, float yDeg)
+    {
+        SetGuidanceMode("attitude");
+        if (sldAttRoll != null) sldAttRoll.value = rDeg;
+        if (sldAttPitch != null) sldAttPitch.value = pDeg;
+        if (sldAttYaw != null) sldAttYaw.value = yDeg;
+        PushInputsToClient();
+    }
+
+    private void StepManualAxis(Slider slider, float delta)
+    {
+        if (slider == null) return;
+        SetGuidanceMode("manual");
+        slider.value = Mathf.Clamp(slider.value + delta, -1f, 1f);
+        PushManualSliders();
+    }
+
+    private void ZeroManualAxes()
+    {
+        if (sldManSurge != null) sldManSurge.SetValueWithoutNotify(0f);
+        if (sldManSway != null) sldManSway.SetValueWithoutNotify(0f);
+        if (sldManHeave != null) sldManHeave.SetValueWithoutNotify(0f);
+        if (sldManRoll != null) sldManRoll.SetValueWithoutNotify(0f);
+        if (sldManPitch != null) sldManPitch.SetValueWithoutNotify(0f);
+        if (sldManYaw != null) sldManYaw.SetValueWithoutNotify(0f);
+        PushManualSliders();
+    }
+
+    private void PushManualSliders()
+    {
+        float su = sldManSurge != null ? sldManSurge.value : 0f;
+        float sw = sldManSway != null ? sldManSway.value : 0f;
+        float hv = sldManHeave != null ? sldManHeave.value : 0f;
+        float rl = sldManRoll != null ? sldManRoll.value : 0f;
+        float pt = sldManPitch != null ? sldManPitch.value : 0f;
+        float yw = sldManYaw != null ? sldManYaw.value : 0f;
+
+        if (valManSurge != null) valManSurge.text = $"{su:F2}";
+        if (valManSway != null) valManSway.text = $"{sw:F2}";
+        if (valManHeave != null) valManHeave.text = $"{hv:F2}";
+        if (valManRoll != null) valManRoll.text = $"{rl:F2}";
+        if (valManPitch != null) valManPitch.text = $"{pt:F2}";
+        if (valManYaw != null) valManYaw.text = $"{yw:F2}";
+
+        if (manualInputController != null)
+        {
+            manualInputController.SetHudManualAxes(su, sw, hv, rl, pt, yw);
+        }
+        else if (telemetryClient != null)
+        {
+            telemetryClient.SetManualControl(su, sw, hv, rl, pt, yw);
+        }
     }
 
     public void ApplyEnvironmentPreset(float cvx, float cvy, float wh, float wt, float wd)
     {
         if (sldCurrVx != null) sldCurrVx.SetValueWithoutNotify(cvx);
         if (sldCurrVy != null) sldCurrVy.SetValueWithoutNotify(cvy);
+        UpdatePolarFromCartesian();
         if (sldWaveH != null) sldWaveH.SetValueWithoutNotify(wh);
         if (sldWaveT != null) sldWaveT.SetValueWithoutNotify(wt);
         if (sldWaveDir != null) sldWaveDir.SetValueWithoutNotify(wd);
@@ -319,6 +590,31 @@ public class AUVDashboardController : MonoBehaviour
         }
     }
 
+    private void ToggleRecord()
+    {
+        if (telemetryClient == null) return;
+        if (telemetryClient.IsRecording) telemetryClient.StopRecording();
+        else telemetryClient.StartRecording();
+    }
+
+    private void ToggleReplay()
+    {
+        if (telemetryClient == null) return;
+        if (telemetryClient.IsReplaying) telemetryClient.StopReplay();
+        else telemetryClient.StartReplay();
+    }
+
+    public void SetPresentationOverlayHidden(bool hidden)
+    {
+        if (controlDrawer != null) controlDrawer.EnableInClassList("hidden", hidden || !drawerVisible);
+        if (telemetryCard != null) telemetryCard.EnableInClassList("hidden", hidden);
+        if (btnPresMode != null)
+        {
+            btnPresMode.text = hidden ? "F1: ENG" : "F1: PRES";
+            SetButtonActive(btnPresMode, hidden);
+        }
+    }
+
     public void SetWaypointPreset(float x, float y, float z)
     {
         SetGuidanceMode("position");
@@ -330,11 +626,59 @@ public class AUVDashboardController : MonoBehaviour
 
     public void LoadEnvironmentScene(string sceneName)
     {
-        if (SceneManager.GetActiveScene().name == sceneName) return;
-        if (Application.CanStreamedLevelBeLoaded(sceneName))
+        if (SimulationSessionManager.Instance != null)
+        {
+            SimulationSessionManager.Instance.SwitchEnvironmentScene(sceneName);
+        }
+        else if (SceneManager.GetActiveScene().name != sceneName && Application.CanStreamedLevelBeLoaded(sceneName))
         {
             SceneManager.LoadScene(sceneName);
         }
+    }
+
+    public void OnEnvironmentSceneChanged(string curScene)
+    {
+        SetButtonActive(btnSceneOcean, curScene == "SampleScene");
+        SetButtonActive(btnSceneCoastal, curScene == "CoastalShowcase");
+        SetButtonActive(btnSceneDeep, curScene == "DeepUnderwater");
+        SetButtonActive(btnSceneInspect, curScene == "EngineeringInspection");
+
+        if (sldTargetZ != null)
+        {
+            if (curScene == "CoastalShowcase")
+            {
+                sldTargetZ.lowValue = 1.5f; sldTargetZ.highValue = 10.5f;
+                sldTargetZ.SetValueWithoutNotify(4.5f);
+            }
+            else if (curScene == "DeepUnderwater")
+            {
+                sldTargetZ.lowValue = 20f; sldTargetZ.highValue = 112f;
+                sldTargetZ.SetValueWithoutNotify(68f);
+            }
+            else if (curScene == "EngineeringInspection")
+            {
+                sldTargetZ.lowValue = 1.5f; sldTargetZ.highValue = 6.0f;
+                sldTargetZ.SetValueWithoutNotify(2.2f);
+                SelectTab(3);
+            }
+            else
+            {
+                sldTargetZ.lowValue = 2f; sldTargetZ.highValue = 70f;
+                sldTargetZ.SetValueWithoutNotify(50f);
+            }
+            if (numTargetZ != null) numTargetZ.SetValueWithoutNotify(sldTargetZ.value);
+        }
+    }
+
+    private void SelectInspectZone(int zoneIdx)
+    {
+        if (SimulationSessionManager.Instance != null)
+        {
+            SimulationSessionManager.Instance.InspectZone(zoneIdx);
+            if (lblZoneDesc != null) lblZoneDesc.text = SimulationSessionManager.Instance.ActiveZoneDescription;
+        }
+        SetButtonActive(btnZoneClr, zoneIdx < 0);
+        for (int i = 0; i < 6; i++) SetButtonActive(btnZones[i], i == zoneIdx);
     }
 
     private static void RegisterSlider(Slider slider, Action<float> onChanged)
@@ -425,15 +769,41 @@ public class AUVDashboardController : MonoBehaviour
         }
     }
 
+    private void ToggleVectors()
+    {
+        if (SimulationSessionManager.Instance == null) return;
+        bool next = !SimulationSessionManager.Instance.showEngineeringVectors;
+        SimulationSessionManager.Instance.showEngineeringVectors = next;
+        if (btnToggleVectors != null)
+        {
+            btnToggleVectors.text = next ? "VECTORS: ON" : "VECTORS: OFF";
+            SetButtonActive(btnToggleVectors, next);
+        }
+    }
+
     private void CycleQualityTier()
     {
         qualityTier = (qualityTier + 1) % 3;
+        ApplyQualityTier(qualityTier);
+    }
+
+    private void ApplyQualityTier(int tier)
+    {
         OceanWaveSurface ows = UnityEngine.Object.FindAnyObjectByType<OceanWaveSurface>();
-        if (ows != null) ows.SetQualityTier(qualityTier);
-        if (visualRig != null) visualRig.bubbleIntensityScale = qualityTier == 0 ? 0.55f : (qualityTier == 1 ? 1.0f : 1.45f);
+        if (ows != null) ows.SetQualityTier(tier);
+        if (visualRig != null) visualRig.bubbleIntensityScale = tier == 0 ? 0.65f : (tier == 1 ? 1.0f : 1.45f);
+
+        if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
+        {
+            urp.renderScale = tier == 0 ? 0.85f : 1.0f;
+            urp.shadowDistance = tier == 0 ? 30f : (tier == 1 ? 45f : 60f);
+            urp.shadowCascadeCount = tier == 2 ? 4 : 2;
+            urp.msaaSampleCount = tier == 2 ? 2 : 1;
+        }
+
         if (btnQualityTier != null)
         {
-            btnQualityTier.text = qualityTier == 0 ? "QUAL: LOW" : (qualityTier == 1 ? "QUAL: MED" : "QUAL: HIGH");
+            btnQualityTier.text = tier == 0 ? "QUAL: LOW" : (tier == 1 ? "QUAL: MED" : "QUAL: HIGH");
         }
     }
 
@@ -478,8 +848,14 @@ public class AUVDashboardController : MonoBehaviour
         float vx = sldVelX != null ? sldVelX.value : 0f;
         float vy = sldVelY != null ? sldVelY.value : 0f;
         float vz = sldVelZ != null ? sldVelZ.value : 0f;
+        float ar = sldAttRoll != null ? sldAttRoll.value : 0f;
+        float ap = sldAttPitch != null ? sldAttPitch.value : 0f;
+        float ay = sldAttYaw != null ? sldAttYaw.value : 0f;
+
         float cvx = sldCurrVx != null ? sldCurrVx.value : 0f;
         float cvy = sldCurrVy != null ? sldCurrVy.value : 0f;
+        float spd = sldCurrSpd != null ? sldCurrSpd.value : Mathf.Sqrt(cvx * cvx + cvy * cvy);
+        float cdir = sldCurrDir != null ? sldCurrDir.value : 0f;
         float wh = sldWaveH != null ? sldWaveH.value : 0.6f;
         float wt = sldWaveT != null ? sldWaveT.value : 6.5f;
         float wd = sldWaveDir != null ? sldWaveDir.value : 45f;
@@ -491,12 +867,7 @@ public class AUVDashboardController : MonoBehaviour
         float rng = sldDrfmRange != null ? sldDrfmRange.value : 1500f;
         float vel = sldDrfmVel != null ? sldDrfmVel.value : 5f;
 
-        if (valTargetX != null) valTargetX.text = $"{tx:F1} m";
-        if (valTargetY != null) valTargetY.text = $"{ty:F1} m";
-        if (valTargetZ != null) valTargetZ.text = $"{tz:F1} m";
-        if (valVelX != null) valVelX.text = $"{vx:F2} m/s";
-        if (valVelY != null) valVelY.text = $"{vy:F2} m/s";
-        if (valVelZ != null) valVelZ.text = $"{vz:F2} m/s";
+        if (valCurrPolar != null) valCurrPolar.text = $"{spd:F2} m/s @ {cdir:F0} deg";
         if (valCurrVx != null) valCurrVx.text = $"{cvx:F2} / {cvy:F2}";
         if (valWaveH != null) valWaveH.text = $"{wh:F1} m | {wt:F1} s";
         if (valWaveDir != null) valWaveDir.text = $"{wd:F0} deg";
@@ -510,6 +881,7 @@ public class AUVDashboardController : MonoBehaviour
         {
             telemetryClient.SetGuidanceTarget(tx, ty, tz);
             telemetryClient.SetGuidanceVelocity(vx, vy, vz);
+            telemetryClient.SetAttitudeTarget(ar, ap, ay);
             telemetryClient.SetEnvironment(cvx, cvy, dfx, dfy, temp, sal);
             telemetryClient.SetWaves(wh, wt, wd);
             telemetryClient.SetDrfmParams(freq, rng, vel);
@@ -523,8 +895,25 @@ public class AUVDashboardController : MonoBehaviour
         AUV_Telemetry_Client.TelemetrySnapshot snap = telemetryClient.GetSnapshot();
         if (lblStatus != null)
         {
-            lblStatus.text = snap.connected ? "UDP 5005/5006 LOCKED" : "WAITING (UDP 5006)";
-            lblStatus.EnableInClassList("status-pill--connected", snap.connected);
+            lblStatus.text = telemetryClient.IsReplaying
+                ? $"REPLAY ({telemetryClient.RecordedCount} frames)"
+                : (snap.connected ? "UDP 5005/5006 LOCKED" : "WAITING (UDP 5006)");
+            lblStatus.EnableInClassList("status-pill--connected", snap.connected || telemetryClient.IsReplaying);
+        }
+
+        if (btnRecord != null)
+        {
+            btnRecord.text = telemetryClient.IsRecording ? $"STOP ({telemetryClient.RecordedCount})" : "REC";
+            btnRecord.EnableInClassList("hud-btn--rec", telemetryClient.IsRecording);
+        }
+        if (btnReplay != null)
+        {
+            btnReplay.text = telemetryClient.IsReplaying ? "STOP REP" : "REPLAY";
+            SetButtonActive(btnReplay, telemetryClient.IsReplaying);
+        }
+        if (lblInputDevice != null && manualInputController != null)
+        {
+            lblInputDevice.text = manualInputController.DeviceStatusLabel;
         }
 
         if (lblEnvelope != null)
@@ -547,9 +936,17 @@ public class AUVDashboardController : MonoBehaviour
         if (tPos != null) tPos.text = $"{snap.nedPosition.x:F2}, {snap.nedPosition.y:F2}, {snap.nedPosition.z:F2} m";
         if (tReq != null)
         {
-            tReq.text = telemetryClient.GuidanceMode == "velocity"
-                ? $"VEL({snap.targetVelocity.x:F1},{snap.targetVelocity.y:F1},{snap.targetVelocity.z:F1})"
-                : $"{snap.targetNedPosition.x:F1},{snap.targetNedPosition.y:F1},{snap.targetNedPosition.z:F1} | {posErr:F2}m";
+            string gMode = telemetryClient.GuidanceMode;
+            if (gMode == "velocity")
+                tReq.text = $"VEL({snap.targetVelocity.x:F1},{snap.targetVelocity.y:F1},{snap.targetVelocity.z:F1})";
+            else if (gMode == "attitude")
+                tReq.text = $"RPY({telemetryClient.TargetRollDeg:F0},{telemetryClient.TargetPitchDeg:F0},{telemetryClient.TargetYawDeg:F0})";
+            else if (gMode == "manual")
+                tReq.text = manualInputController != null
+                    ? $"MAN S:{manualInputController.CurrentSurge:F1} Y:{manualInputController.CurrentYaw:F1}"
+                    : "MANUAL 6-DOF";
+            else
+                tReq.text = $"{snap.targetNedPosition.x:F1},{snap.targetNedPosition.y:F1},{snap.targetNedPosition.z:F1} | {posErr:F2}m";
         }
         if (tVel != null) tVel.text = $"{snap.bodyVelocity.x:F2},{snap.bodyVelocity.y:F2},{snap.bodyVelocity.z:F2} | {snap.surgeAcceleration:F2}";
         float rD = snap.nedEulerRad.x * Mathf.Rad2Deg;
@@ -575,7 +972,7 @@ public class AUVDashboardController : MonoBehaviour
             histThrustMag[histHead] = snap.thrustCmd.magnitude;
             histNdoMag[histHead] = snap.ndoDisturbance.magnitude;
             histPosErr[histHead] = Mathf.Clamp(posErr, 0f, 25f);
-            histUkfErr[histHead] = Mathf.Clamp(ukfErr * 10f, 0f, 25f); // Scaled x10 (0.1 m/div) for readability
+            histUkfErr[histHead] = Mathf.Clamp(ukfErr * 10f, 0f, 25f);
             histHead = (histHead + 1) % HistoryCapacity;
             if (histCount < HistoryCapacity) histCount++;
 
@@ -586,7 +983,7 @@ public class AUVDashboardController : MonoBehaviour
     }
 
     private void DrawDepthChart(MeshGenerationContext ctx) =>
-        DrawDualSeries(ctx, histDepth, histTargetDepth, 0f, 75f,
+        DrawDualSeries(ctx, histDepth, histTargetDepth, 0f, 115f,
             new Color(0.13f, 0.85f, 1.0f, 0.95f), new Color(0.45f, 0.95f, 0.65f, 0.55f));
 
     private void DrawThrustChart(MeshGenerationContext ctx) =>
