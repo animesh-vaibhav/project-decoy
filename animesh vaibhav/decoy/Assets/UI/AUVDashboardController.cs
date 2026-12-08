@@ -29,6 +29,7 @@ public class AUVDashboardController : MonoBehaviour
     private bool drawerVisible = true;
     private int qualityTier = 0; // 0=Low (HP EliteBook default), 1=Med, 2=High
     private bool syncingCurrentPolar = false;
+    private bool suppressInputPush = false;
     private AUVVisualRig.VisualVariant currentVariant = AUVVisualRig.VisualVariant.EnhancedRestored;
 
     private Label lblStatus, lblEnvelope, lblRate, lblInputDevice, lblZoneDesc;
@@ -123,6 +124,7 @@ public class AUVDashboardController : MonoBehaviour
 
     void OnDisable()
     {
+        IsTextInputFocused = false;
         if (panelRenderer != null) panelRenderer.UnregisterUIReloadCallback(OnUIReload);
         boundVersion = -1;
     }
@@ -444,6 +446,14 @@ public class AUVDashboardController : MonoBehaviour
         {
             field.RegisterCallback<FocusInEvent>(_ => IsTextInputFocused = true);
             field.RegisterCallback<FocusOutEvent>(_ => IsTextInputFocused = false);
+            field.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter || evt.keyCode == KeyCode.Escape)
+                {
+                    field.Blur();
+                    IsTextInputFocused = false;
+                }
+            });
             field.RegisterValueChangedCallback(evt =>
             {
                 if (slider != null)
@@ -645,28 +655,32 @@ public class AUVDashboardController : MonoBehaviour
 
         if (sldTargetZ != null)
         {
-            if (curScene == "CoastalShowcase")
+            suppressInputPush = true;
+            try
             {
-                sldTargetZ.lowValue = 1.5f; sldTargetZ.highValue = 10.5f;
-                sldTargetZ.SetValueWithoutNotify(4.5f);
+                float low = 2f, high = 70f, defZ = 50f;
+                if (curScene == "CoastalShowcase") { low = 1.5f; high = 10.5f; defZ = 4.5f; }
+                else if (curScene == "DeepUnderwater") { low = 20f; high = 112f; defZ = 68f; }
+                else if (curScene == "EngineeringInspection") { low = 1.5f; high = 6.0f; defZ = 2.2f; SelectTab(3); }
+
+                // Expand bounds first so narrowing highValue never triggers a stale clamp callback
+                sldTargetZ.lowValue = Mathf.Min(sldTargetZ.lowValue, low);
+                sldTargetZ.highValue = Mathf.Max(sldTargetZ.highValue, high);
+                sldTargetZ.SetValueWithoutNotify(defZ);
+                sldTargetZ.lowValue = low;
+                sldTargetZ.highValue = high;
+                sldTargetZ.SetValueWithoutNotify(defZ);
+                if (numTargetZ != null) numTargetZ.SetValueWithoutNotify(defZ);
+
+                if (sldTargetX != null) sldTargetX.SetValueWithoutNotify(0f);
+                if (sldTargetY != null) sldTargetY.SetValueWithoutNotify(0f);
+                if (numTargetX != null) numTargetX.SetValueWithoutNotify(0f);
+                if (numTargetY != null) numTargetY.SetValueWithoutNotify(0f);
             }
-            else if (curScene == "DeepUnderwater")
+            finally
             {
-                sldTargetZ.lowValue = 20f; sldTargetZ.highValue = 112f;
-                sldTargetZ.SetValueWithoutNotify(68f);
+                suppressInputPush = false;
             }
-            else if (curScene == "EngineeringInspection")
-            {
-                sldTargetZ.lowValue = 1.5f; sldTargetZ.highValue = 6.0f;
-                sldTargetZ.SetValueWithoutNotify(2.2f);
-                SelectTab(3);
-            }
-            else
-            {
-                sldTargetZ.lowValue = 2f; sldTargetZ.highValue = 70f;
-                sldTargetZ.SetValueWithoutNotify(50f);
-            }
-            if (numTargetZ != null) numTargetZ.SetValueWithoutNotify(sldTargetZ.value);
         }
     }
 
@@ -842,6 +856,7 @@ public class AUVDashboardController : MonoBehaviour
 
     private void PushInputsToClient()
     {
+        if (suppressInputPush) return;
         float tx = sldTargetX != null ? sldTargetX.value : 0f;
         float ty = sldTargetY != null ? sldTargetY.value : 0f;
         float tz = sldTargetZ != null ? sldTargetZ.value : 50f;

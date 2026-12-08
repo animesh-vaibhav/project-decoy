@@ -52,8 +52,18 @@ public class AUV_Telemetry_Client : MonoBehaviour
         public float backendStepMs;
         public float onnxInferenceMs;
         public float pinnResidualNorm;
+        public string controllerMode;
+        public string guidanceMode;
         public Vector3 unityRawPosition;
         public Vector3 unityUkfPosition;
+        public long packetsSent;
+        public long packetsReceived;
+        public long invalidPackets;
+        public long parseErrors;
+        public long sendErrors;
+        public float lastPacketAgeSec;
+        public int lastPacketBytes;
+        public int lastSentBytes;
     }
 
     [Header("Scene References")]
@@ -159,6 +169,13 @@ public class AUV_Telemetry_Client : MonoBehaviour
     private float rawPinnRes = 0f;
     private float rawPacketHz = 0f;
     private long lastPacketUtcTicks = 0;
+    private long packetsSentCount = 0;
+    private long packetsReceivedCount = 0;
+    private long invalidPacketCount = 0;
+    private long parseErrorCount = 0;
+    private long sendErrorCount = 0;
+    private int lastPacketBytes = 0;
+    private int lastSentBytes = 0;
     private bool clearTrailOnNextFrame = true;
 
     private struct RecordedSample
@@ -290,6 +307,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
     private void SetupBreadcrumbPoolAndArc()
     {
         GameObject rootGo = new GameObject("Trajectory_Breadcrumbs_And_Arc");
+        DontDestroyOnLoad(rootGo);
         breadcrumbRoot = rootGo.transform;
 
         Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
@@ -397,7 +415,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
 
     public void SetGuidanceMode(string mode)
     {
-        if (mode == "position" || mode == "velocity" || mode == "attitude" || mode == "manual")
+        if ((mode == "position" || mode == "velocity" || mode == "attitude" || mode == "manual") && guidanceMode != mode)
         {
             guidanceMode = mode;
             commandDirty = true;
@@ -406,37 +424,59 @@ public class AUV_Telemetry_Client : MonoBehaviour
 
     public void SetGuidanceTarget(float xNorth, float yEast, float zDown)
     {
-        targetX = xNorth;
-        targetY = yEast;
-        targetDepthZ = zDown;
-        commandDirty = true;
+        if (Mathf.Abs(targetX - xNorth) > 1e-4f || Mathf.Abs(targetY - yEast) > 1e-4f || Mathf.Abs(targetDepthZ - zDown) > 1e-4f)
+        {
+            targetX = xNorth;
+            targetY = yEast;
+            targetDepthZ = zDown;
+            commandDirty = true;
+        }
     }
 
     public void SetGuidanceVelocity(float uRef, float vRef, float wRef)
     {
-        targetVx = uRef;
-        targetVy = vRef;
-        targetVz = wRef;
-        commandDirty = true;
+        if (Mathf.Abs(targetVx - uRef) > 1e-4f || Mathf.Abs(targetVy - vRef) > 1e-4f || Mathf.Abs(targetVz - wRef) > 1e-4f)
+        {
+            targetVx = uRef;
+            targetVy = vRef;
+            targetVz = wRef;
+            commandDirty = true;
+        }
     }
 
     public void SetAttitudeTarget(float rollDeg, float pitchDeg, float yawDeg)
     {
-        targetRollDeg = Mathf.Clamp(rollDeg, -45f, 45f);
-        targetPitchDeg = Mathf.Clamp(pitchDeg, -45f, 45f);
-        targetYawDeg = Mathf.Repeat(yawDeg + 180f, 360f) - 180f;
-        commandDirty = true;
+        float r = Mathf.Clamp(rollDeg, -45f, 45f);
+        float p = Mathf.Clamp(pitchDeg, -45f, 45f);
+        float y = Mathf.Repeat(yawDeg + 180f, 360f) - 180f;
+        if (Mathf.Abs(targetRollDeg - r) > 1e-4f || Mathf.Abs(targetPitchDeg - p) > 1e-4f || Mathf.Abs(targetYawDeg - y) > 1e-4f)
+        {
+            targetRollDeg = r;
+            targetPitchDeg = p;
+            targetYawDeg = y;
+            commandDirty = true;
+        }
     }
 
     public void SetManualControl(float surge, float sway, float heave, float roll, float pitch, float yaw)
     {
-        manualSurge = Mathf.Clamp(surge, -1f, 1f);
-        manualSway = Mathf.Clamp(sway, -1f, 1f);
-        manualHeave = Mathf.Clamp(heave, -1f, 1f);
-        manualRoll = Mathf.Clamp(roll, -1f, 1f);
-        manualPitch = Mathf.Clamp(pitch, -1f, 1f);
-        manualYaw = Mathf.Clamp(yaw, -1f, 1f);
-        commandDirty = true;
+        float su = Mathf.Clamp(surge, -1f, 1f);
+        float sw = Mathf.Clamp(sway, -1f, 1f);
+        float hv = Mathf.Clamp(heave, -1f, 1f);
+        float rl = Mathf.Clamp(roll, -1f, 1f);
+        float pt = Mathf.Clamp(pitch, -1f, 1f);
+        float yw = Mathf.Clamp(yaw, -1f, 1f);
+        if (Mathf.Abs(manualSurge - su) > 1e-4f || Mathf.Abs(manualSway - sw) > 1e-4f || Mathf.Abs(manualHeave - hv) > 1e-4f ||
+            Mathf.Abs(manualRoll - rl) > 1e-4f || Mathf.Abs(manualPitch - pt) > 1e-4f || Mathf.Abs(manualYaw - yw) > 1e-4f)
+        {
+            manualSurge = su;
+            manualSway = sw;
+            manualHeave = hv;
+            manualRoll = rl;
+            manualPitch = pt;
+            manualYaw = yw;
+            commandDirty = true;
+        }
     }
 
     public void SyncDepthForSceneSwitch(float defaultZ, float minZ, float maxZ)
@@ -445,12 +485,14 @@ public class AUV_Telemetry_Client : MonoBehaviour
         targetX = 0f;
         targetY = 0f;
         targetDepthZ = nextZ;
+        pendingReset = true;
         pendingInitZ = nextZ;
         commandDirty = true;
         clearTrailOnNextFrame = true;
         lock (telemetryLock)
         {
             physicalPosition = new Vector3(0f, -nextZ, 0f);
+            physicalRotation = Quaternion.identity;
             rawNedPosition = new Vector3(0f, 0f, nextZ);
             rawUkfNedPos = rawNedPosition;
             ukfUnityPosition = physicalPosition;
@@ -486,34 +528,45 @@ public class AUV_Telemetry_Client : MonoBehaviour
 
     public void SetEnvironment(float cVx, float cVy, float dFx, float dFy, float tempC, float salPsu)
     {
-        currentVx = cVx;
-        currentVy = cVy;
-        distForceX = dFx;
-        distForceY = dFy;
-        waterTemperature = tempC;
-        waterSalinity = salPsu;
-        commandDirty = true;
+        if (Mathf.Abs(currentVx - cVx) > 1e-4f || Mathf.Abs(currentVy - cVy) > 1e-4f ||
+            Mathf.Abs(distForceX - dFx) > 1e-4f || Mathf.Abs(distForceY - dFy) > 1e-4f ||
+            Mathf.Abs(waterTemperature - tempC) > 1e-4f || Mathf.Abs(waterSalinity - salPsu) > 1e-4f)
+        {
+            currentVx = cVx;
+            currentVy = cVy;
+            distForceX = dFx;
+            distForceY = dFy;
+            waterTemperature = tempC;
+            waterSalinity = salPsu;
+            commandDirty = true;
+        }
     }
 
     public void SetWaves(float heightM, float periodS, float dirDeg)
     {
-        waveHeight = heightM;
-        wavePeriod = periodS;
-        waveDirectionDeg = dirDeg;
-        commandDirty = true;
+        if (Mathf.Abs(waveHeight - heightM) > 1e-4f || Mathf.Abs(wavePeriod - periodS) > 1e-4f || Mathf.Abs(waveDirectionDeg - dirDeg) > 1e-4f)
+        {
+            waveHeight = heightM;
+            wavePeriod = periodS;
+            waveDirectionDeg = dirDeg;
+            commandDirty = true;
+        }
     }
 
     public void SetDrfmParams(float freqKhz, float rangeM, float speedMps)
     {
-        drfmFreqKhz = freqKhz;
-        drfmPhantomRange = rangeM;
-        drfmPhantomSpeed = speedMps;
-        commandDirty = true;
+        if (Mathf.Abs(drfmFreqKhz - freqKhz) > 1e-4f || Mathf.Abs(drfmPhantomRange - rangeM) > 1e-4f || Mathf.Abs(drfmPhantomSpeed - speedMps) > 1e-4f)
+        {
+            drfmFreqKhz = freqKhz;
+            drfmPhantomRange = rangeM;
+            drfmPhantomSpeed = speedMps;
+            commandDirty = true;
+        }
     }
 
     public void SetControllerMode(string mode)
     {
-        if (mode == "fossen" || mode == "pinn")
+        if ((mode == "fossen" || mode == "pinn") && controllerMode != mode)
         {
             controllerMode = mode;
             commandDirty = true;
@@ -581,8 +634,18 @@ public class AUV_Telemetry_Client : MonoBehaviour
                 backendStepMs = rawBackendStepMs,
                 onnxInferenceMs = rawOnnxMs,
                 pinnResidualNorm = rawPinnRes,
+                controllerMode = controllerMode,
+                guidanceMode = guidanceMode,
                 unityRawPosition = physicalPosition,
-                unityUkfPosition = ukfUnityPosition
+                unityUkfPosition = ukfUnityPosition,
+                packetsSent = Interlocked.Read(ref packetsSentCount),
+                packetsReceived = Interlocked.Read(ref packetsReceivedCount),
+                invalidPackets = Interlocked.Read(ref invalidPacketCount),
+                parseErrors = Interlocked.Read(ref parseErrorCount),
+                sendErrors = Interlocked.Read(ref sendErrorCount),
+                lastPacketAgeSec = lastPacketUtcTicks > 0 ? (float)(DateTime.UtcNow.Ticks - lastPacketUtcTicks) / TimeSpan.TicksPerSecond : -1f,
+                lastPacketBytes = lastPacketBytes,
+                lastSentBytes = lastSentBytes
             };
         }
     }
@@ -689,6 +752,13 @@ public class AUV_Telemetry_Client : MonoBehaviour
         }
 
         Vector3 unityWaypointPos = NedToUnityPosition(targetX, targetY, targetDepthZ);
+        if (commandDirty || Time.unscaledTime >= nextSendTime)
+        {
+            SendInteractiveData();
+            commandDirty = false;
+            nextSendTime = Time.unscaledTime + SendIntervalSec;
+        }
+
         if (waypointMarker != null)
         {
             waypointMarker.gameObject.SetActive(!isReplaying && (guidanceMode == "position" || guidanceMode == "attitude"));
@@ -702,17 +772,14 @@ public class AUV_Telemetry_Client : MonoBehaviour
         }
 
         UpdateBreadcrumbsAndTargetArc(targetPos, unityWaypointPos);
-
-        if (commandDirty || Time.unscaledTime >= nextSendTime)
-        {
-            SendInteractiveData();
-            commandDirty = false;
-            nextSendTime = Time.unscaledTime + SendIntervalSec;
-        }
     }
 
     private void UpdateBreadcrumbsAndTargetArc(Vector3 recordedWorldPos, Vector3 unityWaypointPos)
     {
+        if (breadcrumbRoot == null || breadcrumbPool == null)
+        {
+            SetupBreadcrumbPoolAndArc();
+        }
         ApplyTrailStyle();
         if (trailStyle == TrailStyle.Hidden || breadcrumbPool == null) return;
 
@@ -721,8 +788,11 @@ public class AUV_Telemetry_Client : MonoBehaviour
         if (float.IsInfinity(lastDotPos.x) || Vector3.Distance(tailOrigin, lastDotPos) >= 0.48f)
         {
             Transform dot = breadcrumbPool[breadcrumbHead];
-            dot.position = tailOrigin;
-            dot.gameObject.SetActive(true);
+            if (dot != null)
+            {
+                dot.position = tailOrigin;
+                dot.gameObject.SetActive(true);
+            }
             lastDotPos = tailOrigin;
             breadcrumbHead = (breadcrumbHead + 1) % MaxBreadcrumbPool;
         }
@@ -781,7 +851,13 @@ public class AUV_Telemetry_Client : MonoBehaviour
             try
             {
                 byte[] data = udpClient.Receive(ref anyIP);
-                if (data == null || data.Length < 52) continue;
+                if (data == null || data.Length < 52)
+                {
+                    if (data != null && data.Length > 0) Interlocked.Increment(ref invalidPacketCount);
+                    continue;
+                }
+                Interlocked.Increment(ref packetsReceivedCount);
+                lastPacketBytes = data.Length;
 
                 float x = BitConverter.ToSingle(data, 0);
                 float y = BitConverter.ToSingle(data, 4);
@@ -906,9 +982,13 @@ public class AUV_Telemetry_Client : MonoBehaviour
                     if (firstPacket) clearTrailOnNextFrame = true;
                 }
             }
-            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.TimedOut) { }
+            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.TimedOut || ex.SocketErrorCode == SocketError.ConnectionReset) { }
             catch (ObjectDisposedException) { break; }
-            catch (Exception) { if (!isRunning) break; }
+            catch (Exception)
+            {
+                if (!isRunning) break;
+                Interlocked.Increment(ref parseErrorCount);
+            }
         }
     }
 
@@ -932,9 +1012,21 @@ public class AUV_Telemetry_Client : MonoBehaviour
         try
         {
             udpClient.Send(payloadBytes, payloadBytes.Length, pythonEndpoint);
+            Interlocked.Increment(ref packetsSentCount);
+            lastSentBytes = payloadBytes.Length;
         }
-        catch (SocketException) { }
+        catch (SocketException) { Interlocked.Increment(ref sendErrorCount); }
         catch (ObjectDisposedException) { }
+    }
+
+    void OnDestroy()
+    {
+        ShutdownNetwork();
+        if (breadcrumbRoot != null)
+        {
+            Destroy(breadcrumbRoot.gameObject);
+            breadcrumbRoot = null;
+        }
     }
 
     void OnDisable() => ShutdownNetwork();

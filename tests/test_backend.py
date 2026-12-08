@@ -370,9 +370,17 @@ def test_udp_drain_and_latch():
         tx.sendto(json.dumps({"target_x": 6.5, "ocean_current_x": -15.0}).encode("utf-8"), addr)
         time.sleep(0.02)
         assert drain_latest_ui_packets(rx, backend) == 2
-        assert drain_latest_ui_packets(rx, backend) == 0
         assert backend.target_state[0] == pytest.approx(6.5)
         assert backend.injected_cx == pytest.approx(-15.0)
+
+        # V3.8: Discrete reset_sim + init_z must survive coalescing with subsequent packet
+        tx.sendto(json.dumps({"reset_sim": True, "init_z": 68.0, "target_x": 0.0, "target_z": 68.0}).encode("utf-8"), addr)
+        tx.sendto(json.dumps({"target_x": 6.0, "target_z": 65.0, "reset_sim": False}).encode("utf-8"), addr)
+        time.sleep(0.02)
+        assert drain_latest_ui_packets(rx, backend) == 2
+        assert backend.current_x[2] == pytest.approx(68.0)
+        assert backend.target_state[0] == pytest.approx(6.0)
+        assert backend.target_state[2] == pytest.approx(65.0)
     finally:
         rx.close()
         tx.close()

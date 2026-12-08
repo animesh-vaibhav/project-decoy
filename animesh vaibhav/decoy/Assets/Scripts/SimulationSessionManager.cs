@@ -108,6 +108,12 @@ public class SimulationSessionManager : MonoBehaviour
         DontDestroyOnLoad(transform.root.gameObject);
         ResolveAndPersistCoreObjects();
         BuildEngineeringOverlays();
+        if (GetComponent<V38DiagnosticHUD>() == null) gameObject.AddComponent<V38DiagnosticHUD>();
+    }
+
+    void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
     }
 
     void OnEnable()

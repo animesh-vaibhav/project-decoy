@@ -322,7 +322,7 @@ class AUVSimulationBackend:
         if payload.get("reset_sim"):
             self.reset()
         if "init_z" in payload:
-            z_init = float(np.clip(payload["init_z"], 1.5, 72.0))
+            z_init = float(np.clip(payload["init_z"], 1.5, 120.0))
             self.current_x[2] = z_init
             self.ukf.x[2] = z_init
             self.target_state[2] = z_init
@@ -700,9 +700,10 @@ class AUVSimulationBackend:
 
 
 def drain_latest_ui_packets(sock: socket.socket, backend: AUVSimulationBackend) -> int:
-    """Drain queued UDP JSON packets, preserve discrete events (reset), and apply latest values."""
+    """Drain queued UDP JSON packets, preserve discrete events (reset, init_z), and apply latest values."""
     latest_payload = None
     reset_seen = False
+    init_z_seen = None
     count = 0
     while True:
         try:
@@ -711,6 +712,8 @@ def drain_latest_ui_packets(sock: socket.socket, backend: AUVSimulationBackend) 
             if isinstance(parsed, dict):
                 if parsed.get("reset_sim"):
                     reset_seen = True
+                if "init_z" in parsed:
+                    init_z_seen = parsed["init_z"]
                 latest_payload = parsed
                 count += 1
         except (BlockingIOError, ConnectionResetError):
@@ -719,9 +722,12 @@ def drain_latest_ui_packets(sock: socket.socket, backend: AUVSimulationBackend) 
             continue
 
     if latest_payload is not None:
-        if reset_seen:
+        if reset_seen or init_z_seen is not None:
             latest_payload = dict(latest_payload)
-            latest_payload["reset_sim"] = True
+            if reset_seen:
+                latest_payload["reset_sim"] = True
+            if init_z_seen is not None and "init_z" not in latest_payload:
+                latest_payload["init_z"] = init_z_seen
         backend.apply_ui_payload(latest_payload)
     return count
 
