@@ -2,8 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Procedural CAD-grade mesh and procedural surface-texture generator for the
-/// 6-zone Bespoke Masterwork AUV rig (+Z = Bow, +Y = Dorsal Up, -X = Port).
+/// Stage 1 V3.4 procedural CAD-grade mesh & normal-mapped PBR texture generator for the
+/// 6-zone Bespoke Masterwork AUV (+Z = Bow, +Y = Dorsal Up, -X = Port).
 /// </summary>
 public static class AUVMasterworkMeshes
 {
@@ -13,9 +13,6 @@ public static class AUVMasterworkMeshes
     public const float SternStartZ = -0.68f;
     public const float SternEndZ = -1.22f;
 
-    /// <summary>
-    /// Parametric Myring outer hull radius as a function of axial position z (m).
-    /// </summary>
     public static float EvaluateHullRadius(float z)
     {
         if (z >= NoseBulkheadZ)
@@ -29,14 +26,9 @@ public static class AUVMasterworkMeshes
         }
         float u = Mathf.Clamp01((SternStartZ - z) / (SternStartZ - SternEndZ));
         float smooth = 3f * u * u - 2f * u * u * u;
-        return Mathf.Lerp(HullMaxRadius, 0.072f, smooth);
+        return Mathf.Lerp(HullMaxRadius, 0.088f, smooth);
     }
 
-    /// <summary>
-    /// Builds a thick, double-walled curved composite hull shell spanning
-    /// [startDeg, endDeg] around the +Z axis (0=+X Stbd, 90=+Y Top, 180=-X Port)
-    /// and [zStart, zEnd], complete with longitudinal bevelled cutaway lips.
-    /// </summary>
     public static Mesh BuildSplitHullShell(
         string name,
         float startDeg,
@@ -44,7 +36,7 @@ public static class AUVMasterworkMeshes
         float zStart,
         float zEnd,
         float wallThickness = 0.016f,
-        int zSteps = 26,
+        int zSteps = 28,
         int thetaSteps = 32)
     {
         var verts = new List<Vector3>();
@@ -94,11 +86,9 @@ public static class AUVMasterworkMeshes
             }
         }
 
-        // Outer shell faces outward; inner shell faces inward.
         AddPatch(true, false);
         AddPatch(false, true);
 
-        // Longitudinal cutaway seam caps at startRad and endRad
         void AddSeamWall(float angleRad, bool flipWinding)
         {
             int baseIdx = verts.Count;
@@ -111,9 +101,9 @@ public static class AUVMasterworkMeshes
                 float rOut = EvaluateHullRadius(z);
                 float rIn = Mathf.Max(0.03f, rOut - wallThickness);
                 verts.Add(new Vector3(ca * rOut, sa * rOut, z));
-                uvs.Add(new Vector2(0f, tz));
+                uvs.Add(new Vector2(0.05f, tz));
                 verts.Add(new Vector3(ca * rIn, sa * rIn, z));
-                uvs.Add(new Vector2(1f, tz));
+                uvs.Add(new Vector2(0.08f, tz));
             }
             for (int iz = 0; iz < zSteps; iz++)
             {
@@ -135,7 +125,6 @@ public static class AUVMasterworkMeshes
         AddSeamWall(startRad, false);
         AddSeamWall(endRad, true);
 
-        // Fore & aft annular ring caps
         void AddEndRing(float z, bool flipWinding)
         {
             int baseIdx = verts.Count;
@@ -148,9 +137,9 @@ public static class AUVMasterworkMeshes
                 float ca = Mathf.Cos(ang);
                 float sa = Mathf.Sin(ang);
                 verts.Add(new Vector3(ca * rOut, sa * rOut, z));
-                uvs.Add(new Vector2(tt, 1f));
+                uvs.Add(new Vector2(tt, 0.98f));
                 verts.Add(new Vector3(ca * rIn, sa * rIn, z));
-                uvs.Add(new Vector2(tt, 0f));
+                uvs.Add(new Vector2(tt, 0.94f));
             }
             for (int it = 0; it < thetaSteps; it++)
             {
@@ -177,72 +166,143 @@ public static class AUVMasterworkMeshes
         mesh.SetUVs(0, uvs);
         mesh.SetTriangles(tris, 0);
         mesh.RecalculateNormals();
+        mesh.RecalculateTangents();
         mesh.RecalculateBounds();
         return mesh;
     }
 
-    /// <summary>
-    /// Builds a thick machined titanium ring bulkhead collar at radius [innerR, outerR].
-    /// </summary>
     public static Mesh BuildBulkheadRingMesh(
-        string name,
-        float innerR,
-        float outerR,
-        float widthZ,
-        int slices = 36)
+        string name, float innerR, float outerR, float widthZ, int slices = 36)
     {
+        float chamfer = Mathf.Min(0.004f, widthZ * 0.25f);
         var profile = new Vector2[]
         {
-            new Vector2(outerR, -widthZ * 0.5f),
-            new Vector2(outerR,  widthZ * 0.5f),
-            new Vector2(innerR,  widthZ * 0.5f),
-            new Vector2(innerR, -widthZ * 0.5f),
+            new Vector2(outerR, -widthZ * 0.5f + chamfer),
+            new Vector2(outerR - chamfer, widthZ * 0.5f),
+            new Vector2(innerR + chamfer, widthZ * 0.5f),
+            new Vector2(innerR, widthZ * 0.5f - chamfer),
+            new Vector2(innerR, -widthZ * 0.5f + chamfer),
+            new Vector2(innerR + chamfer, -widthZ * 0.5f),
+            new Vector2(outerR - chamfer, -widthZ * 0.5f),
         };
         return RevolveProfile(name, profile, slices);
     }
 
     /// <summary>
-    /// Builds an airfoil Kort-nozzle / duct cowling with smooth rounded intake & exit lips.
+    /// Hollow cupped acoustic transducer horn with rolled bezel lip (replaces solid cylinders in Zone 1).
+    /// </summary>
+    public static Mesh BuildCuppedTransducerHorn(string name, float outerR, float length, int slices = 22)
+    {
+        var profile = new Vector2[]
+        {
+            new Vector2(outerR * 0.34f, -length * 0.5f),
+            new Vector2(outerR * 0.48f, -length * 0.15f),
+            new Vector2(outerR * 0.96f,  length * 0.35f),
+            new Vector2(outerR * 1.00f,  length * 0.48f),
+            new Vector2(outerR * 0.88f,  length * 0.50f),
+            new Vector2(outerR * 0.72f,  length * 0.24f),
+            new Vector2(outerR * 0.24f,  length * 0.04f),
+            new Vector2(0.002f,          length * 0.04f),
+            new Vector2(0.002f,         -length * 0.5f),
+        };
+        return RevolveProfile(name, profile, slices);
+    }
+
+    /// <summary>
+    /// Rounded pill-dome pressure tank shell for Zone 2 VBS vessel with cutaway viewing arc.
+    /// </summary>
+    public static Mesh BuildVbsPressureShell(string name, float radius, float cylHalfLen, float domeLen, int slices = 28)
+    {
+        var verts = new List<Vector3>();
+        var tris = new List<int>();
+        const int zSamples = 18;
+        // Cutaway opening facing -X port side [130 deg .. 230 deg] so oil bladder inside stays visible
+        float startRad = -130f * Mathf.Deg2Rad;
+        float endRad = 130f * Mathf.Deg2Rad;
+        const int thetaSamples = 22;
+
+        float EvalR(float z)
+        {
+            if (Mathf.Abs(z) <= cylHalfLen) return radius;
+            float dz = (Mathf.Abs(z) - cylHalfLen) / Mathf.Max(0.01f, domeLen);
+            return radius * Mathf.Sqrt(Mathf.Max(0.02f, 1f - dz * dz));
+        }
+
+        void AddSurf(float offset, bool flip)
+        {
+            int bIdx = verts.Count;
+            float totalHalf = cylHalfLen + domeLen * 0.96f;
+            for (int iz = 0; iz <= zSamples; iz++)
+            {
+                float tz = (float)iz / zSamples;
+                float z = Mathf.Lerp(-totalHalf, totalHalf, tz);
+                float r = Mathf.Max(0.02f, EvalR(z) + offset);
+                for (int it = 0; it <= thetaSamples; it++)
+                {
+                    float tt = (float)it / thetaSamples;
+                    float ang = Mathf.Lerp(startRad, endRad, tt);
+                    verts.Add(new Vector3(Mathf.Cos(ang) * r, Mathf.Sin(ang) * r, z));
+                }
+            }
+            int stride = thetaSamples + 1;
+            for (int iz = 0; iz < zSamples; iz++)
+            {
+                for (int it = 0; it < thetaSamples; it++)
+                {
+                    int a = bIdx + iz * stride + it;
+                    int b = a + stride;
+                    if (!flip)
+                    {
+                        tris.Add(a); tris.Add(b); tris.Add(a + 1);
+                        tris.Add(a + 1); tris.Add(b); tris.Add(b + 1);
+                    }
+                    else
+                    {
+                        tris.Add(a); tris.Add(a + 1); tris.Add(b);
+                        tris.Add(a + 1); tris.Add(b + 1); tris.Add(b);
+                    }
+                }
+            }
+        }
+
+        AddSurf(0f, false);
+        AddSurf(-0.014f, true);
+
+        Mesh mesh = new Mesh { name = name };
+        mesh.SetVertices(verts);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    /// <summary>
+    /// Airfoil Kort-nozzle / ducted fan cowling with smooth rounded intake & flush hull collar flange.
     /// </summary>
     public static Mesh BuildAirfoilShroudMesh(
-        string name,
-        float innerR,
-        float outerR,
-        float length,
-        int slices = 32)
+        string name, float innerR, float outerR, float length, int slices = 32, float collarFlare = 0f)
     {
         float midR = 0.5f * (innerR + outerR);
         float halfT = 0.5f * (outerR - innerR);
         float hl = length * 0.5f;
 
-        const int pts = 16;
+        const int pts = 18;
         var profile = new Vector2[pts];
         for (int i = 0; i < pts; i++)
         {
             float ang = (float)i / pts * Mathf.PI * 2f;
             float zLocal = Mathf.Sin(ang) * hl;
-            // Slightly flared intake (+z) and tapered exhaust (-z)
-            float intakeFlare = Mathf.Clamp01(0.5f + 0.5f * Mathf.Sin(ang)) * halfT * 0.35f;
-            float rLocal = midR + Mathf.Cos(ang) * halfT + intakeFlare * Mathf.Sign(Mathf.Cos(ang) + 0.2f) * 0.3f;
+            float intakeFlare = Mathf.Clamp01(0.5f + 0.5f * Mathf.Sin(ang)) * halfT * 0.36f;
+            float flange = (Mathf.Abs(zLocal) < hl * 0.25f && Mathf.Cos(ang) > 0.3f) ? collarFlare : 0f;
+            float rLocal = midR + Mathf.Cos(ang) * halfT + intakeFlare * Mathf.Sign(Mathf.Cos(ang) + 0.2f) * 0.28f + flange;
             profile[i] = new Vector2(rLocal, zLocal);
         }
         return RevolveProfile(name, profile, slices);
     }
 
-    /// <summary>
-    /// Builds a sculpted, twisted marine hydrofoil propeller blade extending along +Y from innerR to outerR.
-    /// </summary>
     public static Mesh BuildSkewedPropellerBlade(
-        string name,
-        float innerR,
-        float outerR,
-        float maxChord,
-        float thickness,
-        float pitchStartDeg,
-        float pitchEndDeg,
-        float sweepAngleDeg,
-        int spanSegs = 6,
-        int chordSegs = 8)
+        string name, float innerR, float outerR, float maxChord, float thickness,
+        float pitchStartDeg, float pitchEndDeg, float sweepAngleDeg, int spanSegs = 6, int chordSegs = 8)
     {
         var verts = new List<Vector3>();
         var tris = new List<int>();
@@ -252,21 +312,18 @@ public static class AUVMasterworkMeshes
         {
             float v = (float)s / spanSegs;
             float r = Mathf.Lerp(innerR, outerR, v);
-            // Parabolic marine blade chord envelope (widest around 60% span, rounded tip)
             float chordEnv = Mathf.Clamp(Mathf.Sin(Mathf.PI * (0.14f + 0.84f * v)), 0.14f, 1.0f);
             float chord = maxChord * chordEnv;
-            float thk = thickness * Mathf.Lerp(1.0f, 0.32f, v);
+            float thk = thickness * Mathf.Lerp(1.0f, 0.30f, v);
             float pitchRad = Mathf.Lerp(pitchStartDeg, pitchEndDeg, v) * Mathf.Deg2Rad;
             float skewOffset = Mathf.Sin(v * Mathf.PI * 0.5f) * Mathf.Tan(sweepAngleDeg * Mathf.Deg2Rad) * (outerR - innerR) * 0.4f;
 
             for (int c = 0; c <= chordSegs; c++)
             {
-                // Traverse closed foil loop [-0.5..+0.5]
                 float phase = (float)c / chordSegs * Mathf.PI * 2f;
                 float xc = 0.5f * Mathf.Cos(phase) * chord - skewOffset;
                 float yc = 0.5f * Mathf.Sin(phase) * thk;
 
-                // Twist blade section around radial (+Y) axis
                 float xRot = xc * Mathf.Cos(pitchRad) - yc * Mathf.Sin(pitchRad);
                 float zRot = xc * Mathf.Sin(pitchRad) + yc * Mathf.Cos(pitchRad);
                 verts.Add(new Vector3(xRot, r, zRot));
@@ -284,7 +341,6 @@ public static class AUVMasterworkMeshes
             }
         }
 
-        // Cap tip cleanly
         int tipCenter = verts.Count;
         verts.Add(new Vector3(0f, outerR + 0.002f, 0f));
         int tipBase = spanSegs * ringStride;
@@ -303,16 +359,8 @@ public static class AUVMasterworkMeshes
         return mesh;
     }
 
-    /// <summary>
-    /// Builds a swept symmetric NACA-0012 hydrofoil fin extending along +Y from y=0 to y=span.
-    /// </summary>
     public static Mesh BuildSweptNacaFin(
-        string name,
-        float rootChord,
-        float tipChord,
-        float span,
-        float maxThickness,
-        float sweepBack)
+        string name, float rootChord, float tipChord, float span, float maxThickness, float sweepBack)
     {
         const int chordSamples = 12;
         const int spanSamples = 3;
@@ -331,9 +379,8 @@ public static class AUVMasterworkMeshes
             for (int c = 0; c <= chordSamples; c++)
             {
                 float u = (float)c / chordSamples;
-                // Smooth closed NACA-like loop around chord
                 float ang = u * Mathf.PI * 2f;
-                float xc = 0.5f * (1f + Mathf.Cos(ang)); // 1 (LE) -> 0 (TE) -> 1 (LE)
+                float xc = 0.5f * (1f + Mathf.Cos(ang));
                 float nacaT = 5f * (0.2969f * Mathf.Sqrt(xc) - 0.1260f * xc - 0.3516f * xc * xc + 0.2843f * xc * xc * xc - 0.1015f * xc * xc * xc * xc);
                 float x = Mathf.Sign(Mathf.Sin(ang)) * nacaT * thk;
                 float z = (xc - 0.45f) * chord + zShift;
@@ -368,6 +415,19 @@ public static class AUVMasterworkMeshes
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
         return mesh;
+    }
+
+    public static Mesh BuildConicalSpinnerMesh(string name, float baseR, float length, int slices = 24)
+    {
+        var profile = new Vector2[]
+        {
+            new Vector2(0.002f,  length * 0.55f),
+            new Vector2(baseR * 0.72f, length * 0.35f),
+            new Vector2(baseR, 0.0f),
+            new Vector2(baseR * 0.60f, -length * 0.45f),
+            new Vector2(0.002f, -length * 0.85f),
+        };
+        return RevolveProfile(name, profile, slices);
     }
 
     public static Mesh BuildNoseDomeMesh(float zStart, float zEnd, float radius, int slices, int rings)
@@ -405,41 +465,116 @@ public static class AUVMasterworkMeshes
     }
 
     /// <summary>
-    /// Procedural composite weave + panel seam + safety accent stripe texture (256x256).
-    /// Lightweight 256 KB footprint suitable for integrated GPU.
+    /// Low-poly closed torpedo shell (~900 tris) for LOD1 distant rendering.
+    /// </summary>
+    public static Mesh BuildLod1LowPolyHullMesh()
+    {
+        return BuildSplitHullShell("AUV_LOD1_Hull", 0f, 360f, -1.21f, 1.24f, 0.0f, 16, 16);
+    }
+
+    /// <summary>
+    /// Builds 512x512 brushed aerospace composite albedo texture with panel seams,
+    /// yellow/black cutaway caution chevrons, and subtle hydrographic depth markings.
     /// </summary>
     public static Texture2D CreateCompositeHullTexture()
     {
-        const int w = 256;
-        const int h = 256;
+        const int w = 512;
+        const int h = 512;
         Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, true)
         {
+            name = "AUV_Hull_Albedo_512",
             wrapMode = TextureWrapMode.Repeat,
             filterMode = FilterMode.Bilinear
         };
 
-        Color baseDark = new Color(0.14f, 0.19f, 0.26f, 1f);
-        Color weaveAlt = new Color(0.17f, 0.23f, 0.31f, 1f);
-        Color seamDark = new Color(0.06f, 0.08f, 0.12f, 1f);
-        Color accentCyan = new Color(0.12f, 0.62f, 0.78f, 1f);
+        Color baseSlate = new Color(0.16f, 0.21f, 0.27f, 1f);
+        Color grainAlt = new Color(0.18f, 0.24f, 0.30f, 1f);
+        Color seamLine = new Color(0.07f, 0.09f, 0.12f, 1f);
+        Color rivetHighlight = new Color(0.42f, 0.48f, 0.54f, 1f);
+        Color cautionAmber = new Color(0.88f, 0.64f, 0.08f, 1f);
+        Color cautionDark = new Color(0.10f, 0.11f, 0.13f, 1f);
+        Color tealAccent = new Color(0.12f, 0.62f, 0.78f, 1f);
 
         for (int y = 0; y < h; y++)
         {
             float ty = (float)y / h;
-            bool isSeamZ = (y % 48 == 0) || (y % 48 == 1);
-            bool isHazardBand = (ty > 0.74f && ty < 0.77f);
+            bool isSeamZ = (y % 96 <= 1);
+            bool isCautionBand = (ty > 0.91f && ty < 0.96f);
+            bool isTealBand = (ty > 0.72f && ty < 0.745f);
+
             for (int x = 0; x < w; x++)
             {
-                bool isSeamT = (x % 64 == 0);
-                bool checker = ((x / 4) + (y / 4)) % 2 == 0;
-                Color c = checker ? baseDark : weaveAlt;
-                if (isHazardBand) c = Color.Lerp(c, accentCyan, 0.75f);
-                if (isSeamZ || isSeamT) c = seamDark;
+                bool isSeamT = (x % 128 <= 1);
+                // Anisotropic brushed metal noise (pseudo-random hash)
+                float grain = (((x * 13 + y * 7) % 17) / 17f) * 0.5f;
+                Color c = Color.Lerp(baseSlate, grainAlt, grain);
+
+                if (isTealBand) c = Color.Lerp(c, tealAccent, 0.80f);
+                if (isCautionBand)
+                {
+                    bool stripe = ((x + y) / 16) % 2 == 0;
+                    c = stripe ? cautionAmber : cautionDark;
+                }
+                if (isSeamZ || isSeamT) c = seamLine;
+
+                // Subtle fastener rivets adjacent to seams
+                if (((y % 96 == 5 || y % 96 == 91) && (x % 24 == 12)) ||
+                    ((x % 128 == 5 || x % 128 == 123) && (y % 24 == 12)))
+                {
+                    c = rivetHighlight;
+                }
                 tex.SetPixel(x, y, c);
             }
         }
         tex.Apply(true);
         return tex;
+    }
+
+    /// <summary>
+    /// Generates tangent-space height-derived normal map matching the 512x512 panel seams & rivets.
+    /// </summary>
+    public static Texture2D CreateCompositeHullNormalMap()
+    {
+        const int w = 512;
+        const int h = 512;
+        float[,] height = new float[w, h];
+
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                float v = 0.5f;
+                if (y % 96 <= 2 || x % 128 <= 2) v = 0.15f; // panel groove
+                else if (((y % 96 == 5 || y % 96 == 91) && (x % 24 == 12)) ||
+                         ((x % 128 == 5 || x % 128 == 123) && (y % 24 == 12))) v = 0.85f; // rivet bump
+                else v = 0.5f + ((((x * 19 + y * 5) % 11) - 5) / 80f);
+                height[x, y] = v;
+            }
+        }
+
+        Texture2D norm = new Texture2D(w, h, TextureFormat.RGBA32, true, true)
+        {
+            name = "AUV_Hull_Normal_512",
+            wrapMode = TextureWrapMode.Repeat,
+            filterMode = FilterMode.Bilinear
+        };
+
+        for (int y = 0; y < h; y++)
+        {
+            int ym = (y - 1 + h) % h;
+            int yp = (y + 1) % h;
+            for (int x = 0; x < w; x++)
+            {
+                int xm = (x - 1 + w) % w;
+                int xp = (x + 1) % w;
+                float dx = (height[xp, y] - height[xm, y]) * 2.2f;
+                float dy = (height[x, yp] - height[x, ym]) * 2.2f;
+                Vector3 n = new Vector3(-dx, -dy, 1.0f).normalized;
+                norm.SetPixel(x, y, new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 1.0f));
+            }
+        }
+        norm.Apply(true);
+        return norm;
     }
 
     private static Mesh RevolveProfile(string name, Vector2[] profile, int slices)
@@ -455,9 +590,7 @@ public static class AUVMasterworkMeshes
             float sa = Mathf.Sin(ang);
             for (int p = 0; p < pCount; p++)
             {
-                float r = profile[p].x;
-                float z = profile[p].y;
-                verts.Add(new Vector3(ca * r, sa * r, z));
+                verts.Add(new Vector3(ca * profile[p].x, sa * profile[p].x, profile[p].y));
             }
         }
 

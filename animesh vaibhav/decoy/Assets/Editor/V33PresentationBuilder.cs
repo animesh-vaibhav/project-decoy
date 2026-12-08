@@ -184,6 +184,25 @@ public static class V33PresentationBuilder
                     mat.SetTexture("_BaseMap", pTex);
                 }
 
+                if (mat.HasProperty("_BumpMap") && mat.GetTexture("_BumpMap") is Texture2D normTex && !AssetDatabase.Contains(normTex))
+                {
+                    if (!savedTex.TryGetValue(normTex, out Texture2D pNorm))
+                    {
+                        string nPath = $"{GeneratedRoot}/HullNormal_{texIdx++}.png";
+                        System.IO.File.WriteAllBytes(nPath, normTex.EncodeToPNG());
+                        AssetDatabase.ImportAsset(nPath);
+                        if (AssetImporter.GetAtPath(nPath) is TextureImporter ti)
+                        {
+                            ti.textureType = TextureImporterType.NormalMap;
+                            ti.wrapMode = TextureWrapMode.Repeat;
+                            ti.SaveAndReimport();
+                        }
+                        pNorm = AssetDatabase.LoadAssetAtPath<Texture2D>(nPath);
+                        savedTex[normTex] = pNorm;
+                    }
+                    mat.SetTexture("_BumpMap", pNorm);
+                }
+
                 string safeName = SanitizeAssetName($"{r.gameObject.name}_{matIdx}");
                 string mPath = $"{GeneratedRoot}/Materials/{safeName}.mat";
                 matIdx++;

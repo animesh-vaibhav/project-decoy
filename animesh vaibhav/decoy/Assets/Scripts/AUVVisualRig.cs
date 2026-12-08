@@ -2,11 +2,10 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Controls the multi-part CAD-grade 6-zone Bespoke Masterwork AUV rig,
-/// cutaway/closed-hull switching, preserved Tripo baseline fallback,
-/// 4 individual side ducted fans, rear shrouded 6-blade propeller,
-/// animated VBS bladder, articulated X-stern NACA fins, DVL acoustic beams,
-/// and buoyant wake cavitation bubbles.
+/// V3.4 multi-part CAD-grade 6-zone Bespoke Masterwork AUV rig with LODGroup,
+/// preserved original Tripo fallback, cutaway/closed hull switching,
+/// 4 flush side ducted fans + per-fan micro-bubbles, rear shrouded 6-blade propeller,
+/// pill-tank VBS bladder, CNC IMU, gimbaled DVL, Sony PCM-D50 PCB, and wake bubbles.
 /// </summary>
 [DisallowMultipleComponent]
 public class AUVVisualRig : MonoBehaviour
@@ -22,23 +21,28 @@ public class AUVVisualRig : MonoBehaviour
     public VisualVariant activeVariant = VisualVariant.EnhancedRestored;
     public bool sideDuctFansEnabled = true;
     public bool showDvlBeams = true;
+    public bool showWakeBubbles = true;
+    [Range(0.25f, 2.0f)]
+    public float bubbleIntensityScale = 1.0f;
 
     [Header("References")]
     public GameObject originalTripoObject;
     public GameObject enhancedOverlayRoot;
     public GameObject simplifiedHullRoot; // Port Cutaway Cover fairing when closed
     public GameObject sideDuctFansRoot;
+    public GameObject lod1SimpleRoot;
 
     private Light dorsalStrobe;
     private Material strobeMat;
     private Material pcbLedMat;
-    private Material[] fanGlowMats = new Material[4];
+    private readonly Material[] fanGlowMats = new Material[4];
 
     private Transform mainPropeller;
     private readonly Transform[] sideImpellers = new Transform[4]; // PF, PA, SF, SA
+    private readonly ParticleSystem[] sideBubblePs = new ParticleSystem[4];
     private readonly Transform[] finBlades = new Transform[4];
     private Transform vbsBladder;
-    private Vector3 vbsBaseScale = new Vector3(0.11f, 0.11f, 0.22f);
+    private Vector3 vbsBaseScale = new Vector3(0.14f, 0.14f, 0.24f);
 
     private Transform dvlPodOrigin;
     private readonly LineRenderer[] dvlBeams = new LineRenderer[4];
@@ -47,6 +51,7 @@ public class AUVVisualRig : MonoBehaviour
     private Transform waypointBeacon;
     private LineRenderer plumbLine;
     private ParticleSystem wakePs;
+    private ParticleSystem fineMistPs;
 
     private float currentAftRpm = 0f;
     private Vector4 currentSideRpms = Vector4.zero; // PF, PA, SF, SA
@@ -68,7 +73,7 @@ public class AUVVisualRig : MonoBehaviour
 
     public void EnsureRigBuilt()
     {
-        // 1. Keep preserved Tripo mesh cleanly oriented ONLY for OriginalCutaway comparison
+        // 1. Preserve original Tripo asset intact for comparison toggle
         if (originalTripoObject == null)
         {
             Transform tripo = transform.Find("tripo_convert_21af0ac5-6492-4268-8e22-a1067bda597a");
@@ -82,11 +87,10 @@ public class AUVVisualRig : MonoBehaviour
             t.localPosition = new Vector3(0f, -0.3375f, 0f);
         }
 
-        // Clean up legacy primitive hull rig if present from older builds
         Transform legacySimple = transform.Find("AUV_Hull_Rig");
         if (legacySimple != null) SafeDestroy(legacySimple.gameObject);
 
-        // 2. Rebind if already built with valid V3.3 persistent meshes & materials; otherwise rebuild cleanly
+        // 2. Rebind if already built with V3.4 Vbs_Pressure_Vessel marker & valid assets
         Transform existingEnh = transform.Find("AUV_Enhanced_Overlay");
         if (existingEnh != null)
         {
@@ -96,7 +100,7 @@ public class AUVVisualRig : MonoBehaviour
             bool validAssets = shellMf != null && shellMf.sharedMesh != null &&
                                shellMr != null && shellMr.sharedMaterial != null;
             if (validAssets &&
-                existingEnh.Find("Zone1_Bow_Acoustic_Array") != null &&
+                existingEnh.Find("Zone2_VBS_Nav_Bay/Vbs_Pressure_Vessel") != null &&
                 existingEnh.Find("Side_Duct_Fans/Port_Fwd_Duct_Fan/Impeller") != null)
             {
                 enhancedOverlayRoot = existingEnh.gameObject;
@@ -107,31 +111,42 @@ public class AUVVisualRig : MonoBehaviour
             SafeDestroy(existingEnh.gameObject);
         }
 
+        Transform oldLod1 = transform.Find("AUV_LOD1_Distance");
+        if (oldLod1 != null) SafeDestroy(oldLod1.gameObject);
+
         Shader litShader = Shader.Find("Universal Render Pipeline/Lit");
         if (litShader == null) litShader = Shader.Find("Standard");
 
         Texture2D hullTex = AUVMasterworkMeshes.CreateCompositeHullTexture();
+        Texture2D hullNorm = AUVMasterworkMeshes.CreateCompositeHullNormalMap();
 
-        Material matHullComposite = MakeLitMat(litShader, Color.white, 0.42f, 0.66f);
+        // Restrained, engineered PBR material palette (non-plastic, calibrated specular)
+        Material matHullComposite = MakeLitMat(litShader, Color.white, 0.46f, 0.56f);
         matHullComposite.SetTexture("_BaseMap", hullTex);
+        matHullComposite.SetTexture("_BumpMap", hullNorm);
+        matHullComposite.SetFloat("_BumpScale", 0.45f);
+        matHullComposite.EnableKeyword("_NORMALMAP");
 
-        Material matTitanium = MakeLitMat(litShader, new Color(0.20f, 0.24f, 0.30f), 0.86f, 0.68f);
-        Material matDarkFrame = MakeLitMat(litShader, new Color(0.10f, 0.12f, 0.16f), 0.78f, 0.56f);
-        Material matChrome = MakeLitMat(litShader, new Color(0.76f, 0.80f, 0.85f), 0.94f, 0.88f);
-        Material matPropBronze = MakeLitMat(litShader, new Color(0.84f, 0.63f, 0.28f), 0.90f, 0.78f);
-        Material matCopperWinding = MakeLitMat(litShader, new Color(0.82f, 0.42f, 0.16f), 0.92f, 0.76f);
-        Material matFinAccent = MakeLitMat(litShader, new Color(0.90f, 0.36f, 0.10f), 0.32f, 0.58f);
-        Material matBatteryCell = MakeLitMat(litShader, new Color(0.12f, 0.48f, 0.82f), 0.25f, 0.65f);
-        Material matPcbGreen = MakeLitMat(litShader, new Color(0.06f, 0.44f, 0.26f), 0.22f, 0.55f);
-        Material matSiliconIc = MakeLitMat(litShader, new Color(0.08f, 0.09f, 0.11f), 0.15f, 0.42f);
-        Material matDuctAlloy = MakeLitMat(litShader, new Color(0.16f, 0.22f, 0.30f), 0.80f, 0.66f);
+        Material matTitanium = MakeLitMat(litShader, new Color(0.24f, 0.28f, 0.34f), 0.88f, 0.62f);
+        Material matVesselSilver = MakeLitMat(litShader, new Color(0.56f, 0.60f, 0.66f), 0.84f, 0.66f);
+        Material matVbsBand = MakeLitMat(litShader, new Color(0.22f, 0.46f, 0.58f), 0.65f, 0.58f);
+        Material matDarkFrame = MakeLitMat(litShader, new Color(0.11f, 0.13f, 0.16f), 0.72f, 0.48f);
+        Material matChrome = MakeLitMat(litShader, new Color(0.76f, 0.80f, 0.85f), 0.94f, 0.84f);
+        Material matPropBronze = MakeLitMat(litShader, new Color(0.84f, 0.64f, 0.28f), 0.90f, 0.74f);
+        Material matCopperWinding = MakeLitMat(litShader, new Color(0.80f, 0.42f, 0.16f), 0.92f, 0.72f);
+        Material matFinAccent = MakeLitMat(litShader, new Color(0.86f, 0.40f, 0.12f), 0.35f, 0.54f);
+        Material matBatteryCell = MakeLitMat(litShader, new Color(0.16f, 0.44f, 0.74f), 0.22f, 0.55f);
+        Material matPcbGreen = MakeLitMat(litShader, new Color(0.06f, 0.42f, 0.25f), 0.14f, 0.44f);
+        Material matSiliconIc = MakeLitMat(litShader, new Color(0.08f, 0.09f, 0.11f), 0.10f, 0.34f);
+        Material matDuctAlloy = MakeLitMat(litShader, new Color(0.18f, 0.23f, 0.30f), 0.82f, 0.62f);
 
-        Material matGlassDome = MakeTransparentMat(litShader, new Color(0.64f, 0.90f, 1.0f, 0.22f), 0.05f, 0.95f);
-        Material matBladder = MakeTransparentMat(litShader, new Color(0.95f, 0.68f, 0.16f, 0.78f), 0.08f, 0.72f);
+        Material matGlassDome = MakeTransparentMat(litShader, new Color(0.68f, 0.90f, 1.0f, 0.20f), 0.06f, 0.96f);
+        Material matProjectorGlass = MakeTransparentMat(litShader, new Color(0.76f, 0.94f, 1.0f, 0.32f), 0.08f, 0.96f);
+        Material matBladder = MakeTransparentMat(litShader, new Color(0.95f, 0.68f, 0.16f, 0.84f), 0.08f, 0.68f);
 
         strobeMat = MakeLitMat(litShader, new Color(0.15f, 0.92f, 1.0f), 0.0f, 0.9f);
         strobeMat.EnableKeyword("_EMISSION");
-        strobeMat.SetColor("_EmissionColor", new Color(0.2f, 2.2f, 2.8f));
+        strobeMat.SetColor("_EmissionColor", new Color(0.2f, 2.0f, 2.6f));
 
         pcbLedMat = MakeLitMat(litShader, new Color(0.2f, 1.0f, 0.45f), 0.0f, 0.85f);
         pcbLedMat.EnableKeyword("_EMISSION");
@@ -147,49 +162,45 @@ public class AUVVisualRig : MonoBehaviour
         GameObject shellGroup = new GameObject("Outer_Hull_Structure");
         shellGroup.transform.SetParent(enhRoot.transform, false);
 
-        // Starboard + Dorsal + Ventral main hull shell (-112 deg to +112 deg around +X)
-        GameObject stbdShell = CreateCustomMeshPart(
+        CreateCustomMeshPart(
             "Hull_Starboard_Shell",
             shellGroup.transform,
-            AUVMasterworkMeshes.BuildSplitHullShell("Hull_Starboard_Shell", -112f, 112f, -1.21f, 0.73f, 0.016f, 28, 32),
+            AUVMasterworkMeshes.BuildSplitHullShell("Hull_Starboard_Shell", -114f, 114f, -1.21f, 0.73f, 0.016f, 28, 32),
             matHullComposite);
 
-        // Port removable cutaway cover (+112 deg to +248 deg around -X port side)
         GameObject portCover = CreateCustomMeshPart(
             "Hull_Port_Cover",
             enhRoot.transform,
-            AUVMasterworkMeshes.BuildSplitHullShell("Hull_Port_Cover", 112f, 248f, -1.21f, 0.73f, 0.016f, 28, 20),
+            AUVMasterworkMeshes.BuildSplitHullShell("Hull_Port_Cover", 114f, 246f, -1.21f, 0.73f, 0.016f, 28, 20),
             matHullComposite);
         simplifiedHullRoot = portCover;
 
-        // Internal backing spine rail & lower mounting tray inside cutaway bay
+        // Longitudinal cutaway edge rails, keel tray & dorsal antenna mast
         CreatePrimitivePart("Internal_Keel_Tray", PrimitiveType.Cube, shellGroup.transform,
-            new Vector3(0.02f, -0.22f, 0.02f), Vector3.zero, new Vector3(0.32f, 0.022f, 1.56f), matDarkFrame);
+            new Vector3(0.02f, -0.225f, 0.02f), Vector3.zero, new Vector3(0.32f, 0.022f, 1.56f), matDarkFrame);
         CreatePrimitivePart("Internal_Center_Spine", PrimitiveType.Cylinder, shellGroup.transform,
-            new Vector3(0.06f, 0.21f, 0.04f), new Vector3(90f, 0f, 0f), new Vector3(0.024f, 0.76f, 0.024f), matChrome);
-
-        // Dorsal fairing ridge & retractable UHF/acoustic whip antenna
+            new Vector3(0.06f, 0.215f, 0.04f), new Vector3(90f, 0f, 0f), new Vector3(0.024f, 0.76f, 0.024f), matChrome);
         CreatePrimitivePart("Dorsal_Fairing_Ridge", PrimitiveType.Cube, shellGroup.transform,
-            new Vector3(0f, 0.312f, 0.02f), Vector3.zero, new Vector3(0.06f, 0.032f, 1.32f), matTitanium);
+            new Vector3(0f, 0.312f, 0.02f), Vector3.zero, new Vector3(0.062f, 0.032f, 1.32f), matTitanium);
         CreatePrimitivePart("Comms_Antenna_Mast", PrimitiveType.Cylinder, shellGroup.transform,
             new Vector3(0f, 0.42f, -0.08f), new Vector3(-12f, 0f, 0f), new Vector3(0.010f, 0.11f, 0.010f), matDarkFrame);
 
         // 6 Machined Titanium Ring Bulkheads separating Zones 1..6
-        float[] ringZ = { 0.72f, 0.26f, -0.14f, -0.58f, -0.94f, -1.14f };
+        float[] ringZ = { 0.72f, 0.25f, -0.14f, -0.58f, -0.94f, -1.14f };
         for (int rIdx = 0; rIdx < ringZ.Length; rIdx++)
         {
-            float outerR = AUVMasterworkMeshes.EvaluateHullRadius(ringZ[rIdx]) + 0.004f;
-            float innerR = Mathf.Max(0.055f, outerR - 0.042f);
+            float outerR = AUVMasterworkMeshes.EvaluateHullRadius(ringZ[rIdx]) + 0.005f;
+            float innerR = Mathf.Max(0.060f, outerR - 0.044f);
             GameObject ringGo = CreateCustomMeshPart(
                 $"Bulkhead_Ring_{rIdx + 1}",
                 shellGroup.transform,
-                AUVMasterworkMeshes.BuildBulkheadRingMesh($"Bulkhead_Ring_{rIdx + 1}", innerR, outerR, 0.028f, 36),
+                AUVMasterworkMeshes.BuildBulkheadRingMesh($"Bulkhead_Ring_{rIdx + 1}", innerR, outerR, 0.030f, 36),
                 matTitanium);
             ringGo.transform.localPosition = new Vector3(0f, 0f, ringZ[rIdx]);
         }
 
         // =========================================================================
-        // ZONE 1 (z = +0.72 .. +1.25): RHO-C BOW DOME + 9 TRANSDUCERS + HYDROPHONES
+        // ZONE 1 (z = +0.72 .. +1.25): RHO-C BOW DOME + 9 CUPPED TRANSDUCER HORNS
         // =========================================================================
         GameObject z1 = new GameObject("Zone1_Bow_Acoustic_Array");
         z1.transform.SetParent(enhRoot.transform, false);
@@ -201,39 +212,48 @@ public class AUVVisualRig : MonoBehaviour
             matGlassDome);
         domeGo.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
-        // Backing plate for piezoelectric sonar array
+        // Inner hemispherical optical/acoustic projector cap inside the Rho-C window
+        GameObject innerProj = CreateCustomMeshPart(
+            "Inner_Projector_Cup",
+            z1.transform,
+            AUVMasterworkMeshes.BuildNoseDomeMesh(0.95f, 1.15f, 0.125f, 24, 10),
+            matProjectorGlass);
+        innerProj.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
         CreatePrimitivePart("Transducer_Backplate", PrimitiveType.Cylinder, z1.transform,
             new Vector3(0f, 0f, 0.745f), new Vector3(90f, 0f, 0f), new Vector3(0.56f, 0.018f, 0.56f), matDarkFrame);
 
-        // 1 Center + 8 Outer Ring Piezoelectric Brass/Copper Transducer Cones
-        CreatePrimitivePart("Transducer_Center", PrimitiveType.Cylinder, z1.transform,
-            new Vector3(0f, 0f, 0.84f), new Vector3(90f, 0f, 0f), new Vector3(0.095f, 0.075f, 0.095f), matPropBronze);
+        Mesh hornMesh = AUVMasterworkMeshes.BuildCuppedTransducerHorn("Cupped_Transducer_Horn", 0.056f, 0.115f, 22);
+        GameObject centerHorn = CreateCustomMeshPart("Transducer_Center_Horn", z1.transform, hornMesh, matTitanium);
+        centerHorn.transform.localPosition = new Vector3(0f, 0f, 0.87f);
+        CreatePrimitivePart("Transducer_Center_Core", PrimitiveType.Sphere, z1.transform,
+            new Vector3(0f, 0f, 0.90f), Vector3.zero, Vector3.one * 0.044f, matPropBronze);
+
         for (int k = 0; k < 8; k++)
         {
             float ang = k * 45f * Mathf.Deg2Rad;
-            Vector3 p = new Vector3(Mathf.Cos(ang) * 0.165f, Mathf.Sin(ang) * 0.165f, 0.815f);
-            Vector3 rot = new Vector3(90f - Mathf.Sin(ang) * 18f, Mathf.Cos(ang) * 18f, 0f);
-            CreatePrimitivePart($"Transducer_Cone_{k + 1}", PrimitiveType.Cylinder, z1.transform,
-                p, rot, new Vector3(0.068f, 0.06f, 0.068f), matPropBronze);
-            CreatePrimitivePart($"Transducer_Cap_{k + 1}", PrimitiveType.Sphere, z1.transform,
-                p + new Vector3(Mathf.Cos(ang) * 0.01f, Mathf.Sin(ang) * 0.01f, 0.048f),
-                Vector3.zero, new Vector3(0.064f, 0.064f, 0.032f), matCopperWinding);
+            Vector3 p = new Vector3(Mathf.Cos(ang) * 0.172f, Mathf.Sin(ang) * 0.172f, 0.815f);
+            Vector3 rot = new Vector3(-Mathf.Sin(ang) * 16f, Mathf.Cos(ang) * 16f, 0f);
+            GameObject h = CreateCustomMeshPart($"Transducer_Horn_{k + 1}", z1.transform, hornMesh, matTitanium);
+            h.transform.localPosition = p;
+            h.transform.localRotation = Quaternion.Euler(rot);
+            CreatePrimitivePart($"Transducer_Piezo_{k + 1}", PrimitiveType.Sphere, h.transform,
+                new Vector3(0f, 0f, 0.01f), Vector3.zero, Vector3.one * 0.036f, matCopperWinding);
         }
 
-        // External side hydrophone pods with streamlined mounting pylons
+        // Streamlined lateral cheek hydrophones
         CreateHydrophonePod("Hydrophone_Port", z1.transform, -1f, matTitanium, matPropBronze);
         CreateHydrophonePod("Hydrophone_Stbd", z1.transform, 1f, matTitanium, matPropBronze);
 
-        // Dorsal strobe & bow spotlight
         GameObject strobeObj = CreatePrimitivePart("Dorsal_Strobe", PrimitiveType.Sphere, z1.transform,
-            new Vector3(0f, 0.34f, 0.16f), Vector3.zero, Vector3.one * 0.046f, strobeMat);
+            new Vector3(0f, 0.34f, 0.16f), Vector3.zero, Vector3.one * 0.045f, strobeMat);
         GameObject strobeLightGo = new GameObject("Strobe_PointLight");
         strobeLightGo.transform.SetParent(strobeObj.transform, false);
         dorsalStrobe = strobeLightGo.AddComponent<Light>();
         dorsalStrobe.type = LightType.Point;
         dorsalStrobe.color = new Color(0.2f, 0.92f, 1.0f);
         dorsalStrobe.range = 4.2f;
-        dorsalStrobe.intensity = 1.8f;
+        dorsalStrobe.intensity = 1.6f;
 
         GameObject headLightGo = new GameObject("Bow_Spotlight");
         headLightGo.transform.SetParent(z1.transform, false);
@@ -244,9 +264,9 @@ public class AUVVisualRig : MonoBehaviour
         spot.color = new Color(0.68f, 0.95f, 1.0f);
         spot.range = 32f;
         spot.spotAngle = 46f;
-        spot.intensity = 20f;
+        spot.intensity = 18f;
 
-        // Soft cutaway fill light centered on Port (-X) inspection window
+        // Soft Port cutaway inspection fill light
         GameObject fillLightGo = new GameObject("Cutaway_Fill_Light");
         fillLightGo.transform.SetParent(enhRoot.transform, false);
         fillLightGo.transform.localPosition = new Vector3(-0.95f, 0.25f, 0.0f);
@@ -254,56 +274,65 @@ public class AUVVisualRig : MonoBehaviour
         fill.type = LightType.Point;
         fill.color = new Color(0.92f, 0.97f, 1.0f);
         fill.range = 3.2f;
-        fill.intensity = 1.65f;
+        fill.intensity = 1.45f;
 
         // =========================================================================
-        // ZONE 2 (z = +0.26 .. +0.72): VBS PRESSURE CHAMBER, BLADDER, IMU & DVL
+        // ZONE 2 (z = +0.25 .. +0.72): VBS PRESSURE VESSEL, BLADDER, CNC IMU & DVL
         // =========================================================================
         GameObject z2 = new GameObject("Zone2_VBS_Nav_Bay");
         z2.transform.SetParent(enhRoot.transform, false);
 
-        // VBS end-caps & stainless guide rods (leaving translucent expanding bladder cleanly visible)
-        CreatePrimitivePart("VBS_Cap_Fwd", PrimitiveType.Cylinder, z2.transform,
-            new Vector3(0f, 0.04f, 0.64f), new Vector3(90f, 0f, 0f), new Vector3(0.26f, 0.022f, 0.26f), matTitanium);
-        CreatePrimitivePart("VBS_Cap_Aft", PrimitiveType.Cylinder, z2.transform,
-            new Vector3(0f, 0.04f, 0.34f), new Vector3(90f, 0f, 0f), new Vector3(0.26f, 0.022f, 0.26f), matTitanium);
-        CreatePrimitivePart("VBS_Rod_Top", PrimitiveType.Cylinder, z2.transform,
-            new Vector3(0f, 0.15f, 0.49f), new Vector3(90f, 0f, 0f), new Vector3(0.016f, 0.16f, 0.016f), matChrome);
-        CreatePrimitivePart("VBS_Rod_Front", PrimitiveType.Cylinder, z2.transform,
-            new Vector3(-0.11f, 0.04f, 0.49f), new Vector3(90f, 0f, 0f), new Vector3(0.016f, 0.16f, 0.016f), matChrome);
+        GameObject vesselGo = CreateCustomMeshPart(
+            "Vbs_Pressure_Vessel",
+            z2.transform,
+            AUVMasterworkMeshes.BuildVbsPressureShell("Vbs_Pressure_Vessel", 0.215f, 0.095f, 0.095f, 28),
+            matVesselSilver);
+        vesselGo.transform.localPosition = new Vector3(0f, 0.02f, 0.485f);
 
-        // Expanding/contracting VBS Oil Bladder driven dynamically by telemetry vbsVolumeM3
+        // Central retention collar band around VBS tank
+        GameObject vbsBand = CreateCustomMeshPart(
+            "Vbs_Retention_Collar",
+            z2.transform,
+            AUVMasterworkMeshes.BuildBulkheadRingMesh("Vbs_Retention_Collar", 0.214f, 0.232f, 0.085f, 28),
+            matVbsBand);
+        vbsBand.transform.localPosition = new Vector3(0f, 0.02f, 0.485f);
+
+        // Active expanding/contracting amber oil bladder inside VBS cutaway belly
         GameObject bladderGo = CreatePrimitivePart("Vbs_Active_Bladder", PrimitiveType.Sphere, z2.transform,
-            new Vector3(0f, 0.04f, 0.49f), Vector3.zero, vbsBaseScale * 2f, matBladder);
+            new Vector3(-0.02f, 0.02f, 0.485f), Vector3.zero, vbsBaseScale * 2f, matBladder);
         vbsBladder = bladderGo.transform;
         vbsBaseScale = vbsBladder.localScale;
 
-        // 6-Axis IMU / FOG Navigation Block + Micro-Valve Manifold
-        CreatePrimitivePart("FOG_IMU_Module", PrimitiveType.Cube, z2.transform,
-            new Vector3(0.04f, 0.19f, 0.48f), Vector3.zero, new Vector3(0.11f, 0.065f, 0.12f), matPropBronze);
+        // CNC Black IMU Box mounted directly on VBS saddle with micro-harness
+        CreatePrimitivePart("FOG_IMU_Chassis", PrimitiveType.Cube, z2.transform,
+            new Vector3(-0.18f, 0.06f, 0.485f), Vector3.zero, new Vector3(0.065f, 0.11f, 0.12f), matSiliconIc);
+        CreatePrimitivePart("FOG_IMU_Plate", PrimitiveType.Cube, z2.transform,
+            new Vector3(-0.216f, 0.06f, 0.485f), Vector3.zero, new Vector3(0.008f, 0.075f, 0.085f), matChrome);
         CreatePrimitivePart("VBS_Hydraulic_Manifold", PrimitiveType.Cube, z2.transform,
-            new Vector3(-0.04f, -0.11f, 0.48f), Vector3.zero, new Vector3(0.10f, 0.06f, 0.14f), matDarkFrame);
+            new Vector3(-0.08f, -0.14f, 0.485f), Vector3.zero, new Vector3(0.10f, 0.06f, 0.12f), matDarkFrame);
 
-        // Ventral 180-deg Gimbaled 4-Beam DVL Housing + 4 Acoustic Rays
+        // Ventral 180-deg Brass Gimbaled DVL Pod & 4 Acoustic Beams
         GameObject dvlGo = new GameObject("DVL_4Beam_Emitter");
         dvlGo.transform.SetParent(enhRoot.transform, false);
-        dvlGo.transform.localPosition = new Vector3(0f, -0.322f, 0.46f);
+        dorsalAlignDvl(dvlGo.transform);
         dvlPodOrigin = dvlGo.transform;
 
+        CreatePrimitivePart("DVL_Yoke_Mount", PrimitiveType.Cube, dvlPodOrigin,
+            new Vector3(0f, 0.055f, 0f), Vector3.zero, new Vector3(0.11f, 0.065f, 0.11f), matPropBronze);
         CreatePrimitivePart("DVL_Housing_Collar", PrimitiveType.Cylinder, dvlPodOrigin,
-            new Vector3(0f, 0.025f, 0f), Vector3.zero, new Vector3(0.145f, 0.035f, 0.145f), matTitanium);
+            new Vector3(0f, 0.022f, 0f), Vector3.zero, new Vector3(0.142f, 0.036f, 0.142f), matTitanium);
         for (int j = 0; j < 4; j++)
         {
             float yaw = (j * 90f + 45f) * Mathf.Deg2Rad;
             CreatePrimitivePart($"DVL_Janus_Transducer_{j + 1}", PrimitiveType.Cylinder, dvlPodOrigin,
-                new Vector3(Mathf.Cos(yaw) * 0.036f, -0.004f, Mathf.Sin(yaw) * 0.036f),
+                new Vector3(Mathf.Cos(yaw) * 0.035f, -0.005f, Mathf.Sin(yaw) * 0.035f),
                 new Vector3(Mathf.Sin(yaw) * 28f, 0f, -Mathf.Cos(yaw) * 28f),
-                new Vector3(0.038f, 0.012f, 0.038f), matPropBronze);
+                new Vector3(0.036f, 0.012f, 0.036f), matPropBronze);
         }
 
         Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
         Material beamMat = unlit != null ? new Material(unlit) : null;
-        if (beamMat != null) beamMat.color = new Color(0.15f, 0.95f, 0.85f, 0.25f);
+        if (beamMat != null) beamMat.color = new Color(0.15f, 0.95f, 0.85f, 0.24f);
         for (int j = 0; j < 4; j++)
         {
             GameObject bGo = new GameObject($"DVL_Beam_{j + 1}");
@@ -311,74 +340,92 @@ public class AUVVisualRig : MonoBehaviour
             LineRenderer lr = bGo.AddComponent<LineRenderer>();
             lr.useWorldSpace = true;
             lr.positionCount = 2;
-            lr.startWidth = 0.014f;
-            lr.endWidth = 0.055f;
+            lr.startWidth = 0.013f;
+            lr.endWidth = 0.052f;
             if (beamMat != null) lr.sharedMaterial = beamMat;
             dvlBeams[j] = lr;
         }
 
         // =========================================================================
-        // ZONE 3 (z = -0.14 .. +0.26): 4 BATTERY CELLS, AVIONICS PCB & WIRING
+        // ZONE 3 (z = -0.14 .. +0.25): 4 TWO-TONE LIPO CELLS, SONY PCM-D50 & SUBCONN
         // =========================================================================
         GameObject z3 = new GameObject("Zone3_Power_Avionics_Bay");
         z3.transform.SetParent(enhRoot.transform, false);
 
-        Vector2[] battOffsets = {
-            new Vector2(-0.08f, -0.08f), new Vector2(0.08f, -0.08f),
-            new Vector2(-0.08f, -0.17f), new Vector2(0.08f, -0.17f)
+        CreatePrimitivePart("Avionics_Bay_Frame", PrimitiveType.Cube, z3.transform,
+            new Vector3(-0.04f, -0.02f, 0.055f), Vector3.zero, new Vector3(0.22f, 0.29f, 0.34f), matDarkFrame);
+
+        // 4 Two-Tone Cylindrical Cells with Copper End-Caps
+        Vector2[] battGrid = {
+            new Vector2(-0.02f,  0.14f), new Vector2(0.08f,  0.14f),
+            new Vector2(-0.02f, -0.02f), new Vector2(0.08f, -0.02f)
         };
         for (int bi = 0; bi < 4; bi++)
         {
-            CreatePrimitivePart($"LiPo_Cell_{bi + 1}", PrimitiveType.Cylinder, z3.transform,
-                new Vector3(battOffsets[bi].x, battOffsets[bi].y, 0.06f),
-                new Vector3(90f, 0f, 0f),
-                new Vector3(0.072f, 0.17f, 0.072f), matBatteryCell);
+            float zc = battGrid[bi].y;
+            float yc = battGrid[bi].x - 0.11f;
+            CreatePrimitivePart($"LiPo_Cell_{bi + 1}_Barrel", PrimitiveType.Cylinder, z3.transform,
+                new Vector3(-0.14f, yc, zc), new Vector3(0f, 0f, 90f),
+                new Vector3(0.054f, 0.036f, 0.054f), matBatteryCell);
+            CreatePrimitivePart($"LiPo_Cell_{bi + 1}_CapTop", PrimitiveType.Cylinder, z3.transform,
+                new Vector3(-0.14f, yc + 0.038f, zc), Vector3.zero,
+                new Vector3(0.052f, 0.012f, 0.052f), matCopperWinding);
+            CreatePrimitivePart($"LiPo_Cell_{bi + 1}_CapBot", PrimitiveType.Cylinder, z3.transform,
+                new Vector3(-0.14f, yc - 0.038f, zc), Vector3.zero,
+                new Vector3(0.052f, 0.012f, 0.052f), matPropBronze);
         }
-        CreatePrimitivePart("Battery_Retention_Strap", PrimitiveType.Cube, z3.transform,
-            new Vector3(0f, -0.125f, 0.06f), Vector3.zero, new Vector3(0.24f, 0.11f, 0.03f), matFinAccent);
 
-        // Multi-Layer Avionics PCB + FPGA + Heatsink + Telemetry LED + Data Logger
+        // Green Multi-Layer PCB + Sony PCM-D50 Recorder + Condenser Mics
         CreatePrimitivePart("Avionics_Main_PCB", PrimitiveType.Cube, z3.transform,
-            new Vector3(0f, 0.07f, 0.06f), Vector3.zero, new Vector3(0.26f, 0.018f, 0.34f), matPcbGreen);
+            new Vector3(-0.12f, 0.02f, -0.05f), Vector3.zero, new Vector3(0.022f, 0.24f, 0.16f), matPcbGreen);
         CreatePrimitivePart("FPGA_Processor_IC", PrimitiveType.Cube, z3.transform,
-            new Vector3(-0.03f, 0.095f, 0.10f), Vector3.zero, new Vector3(0.09f, 0.025f, 0.09f), matSiliconIc);
-        CreatePrimitivePart("Power_Regulator_Heatsink", PrimitiveType.Cube, z3.transform,
-            new Vector3(0.05f, 0.10f, -0.03f), Vector3.zero, new Vector3(0.07f, 0.032f, 0.11f), matChrome);
-        CreatePrimitivePart("Sony_PCM_Recorder", PrimitiveType.Cube, z3.transform,
-            new Vector3(-0.04f, 0.16f, 0.04f), Vector3.zero, new Vector3(0.11f, 0.045f, 0.15f), matTitanium);
+            new Vector3(-0.142f, 0.08f, -0.03f), Vector3.zero, new Vector3(0.018f, 0.055f, 0.055f), matSiliconIc);
+        CreatePrimitivePart("Sony_PCM_D50_Body", PrimitiveType.Cube, z3.transform,
+            new Vector3(-0.145f, -0.02f, -0.05f), Vector3.zero, new Vector3(0.028f, 0.135f, 0.085f), matVesselSilver);
+        CreatePrimitivePart("Sony_PCM_Screen", PrimitiveType.Cube, z3.transform,
+            new Vector3(-0.162f, -0.01f, -0.05f), Vector3.zero, new Vector3(0.006f, 0.058f, 0.052f), matSiliconIc);
+        CreatePrimitivePart("PCM_Mic_L", PrimitiveType.Cylinder, z3.transform,
+            new Vector3(-0.155f, 0.06f, -0.025f), new Vector3(22f, 0f, 0f), new Vector3(0.014f, 0.022f, 0.014f), matChrome);
+        CreatePrimitivePart("PCM_Mic_R", PrimitiveType.Cylinder, z3.transform,
+            new Vector3(-0.155f, 0.06f, -0.075f), new Vector3(-22f, 0f, 0f), new Vector3(0.014f, 0.022f, 0.014f), matChrome);
         CreatePrimitivePart("PCB_Status_LED", PrimitiveType.Sphere, z3.transform,
-            new Vector3(-0.11f, 0.095f, 0.17f), Vector3.zero, Vector3.one * 0.020f, pcbLedMat);
+            new Vector3(-0.156f, 0.11f, -0.095f), Vector3.zero, Vector3.one * 0.018f, pcbLedMat);
 
-        // Color-coded CAN / Power bus harness
+        // 3 Knurled SubConn Wet-Mate Bulkhead Connectors bridging Zone 3 -> Zone 4
+        for (int ci = 0; ci < 3; ci++)
+        {
+            CreatePrimitivePart($"SubConn_Bulkhead_{ci + 1}", PrimitiveType.Cylinder, z3.transform,
+                new Vector3(-0.13f, -0.08f + ci * 0.08f, -0.14f),
+                new Vector3(90f, 0f, 0f), new Vector3(0.028f, 0.024f, 0.028f), matDarkFrame);
+        }
         CreatePrimitivePart("Harness_Power_Red", PrimitiveType.Cylinder, z3.transform,
-            new Vector3(-0.15f, 0.02f, 0.06f), new Vector3(90f, 0f, 0f), new Vector3(0.016f, 0.19f, 0.016f), matFinAccent);
+            new Vector3(-0.16f, -0.14f, 0.05f), new Vector3(90f, 0f, 0f), new Vector3(0.016f, 0.20f, 0.016f), matFinAccent);
         CreatePrimitivePart("Harness_CAN_Cyan", PrimitiveType.Cylinder, z3.transform,
-            new Vector3(-0.15f, -0.02f, 0.06f), new Vector3(90f, 0f, 0f), new Vector3(0.012f, 0.19f, 0.012f), matBatteryCell);
+            new Vector3(-0.16f, -0.17f, 0.05f), new Vector3(90f, 0f, 0f), new Vector3(0.012f, 0.20f, 0.012f), matBatteryCell);
 
         // =========================================================================
-        // ZONE 4 (z = -0.58 .. -0.14): 4 SIDE-INTEGRATED DUCTED FANS + DUAL ESCs
+        // ZONE 4 (z = -0.58 .. -0.14): 4 FLUSH SIDE DUCTED FANS + ESC + BUS
         // =========================================================================
         GameObject z4 = new GameObject("Zone4_ESC_Thruster_Bay");
         z4.transform.SetParent(enhRoot.transform, false);
-        CreatePrimitivePart("ESC_Port_Heatsink", PrimitiveType.Cube, z4.transform,
-            new Vector3(-0.09f, 0.03f, -0.36f), Vector3.zero, new Vector3(0.09f, 0.09f, 0.28f), matDuctAlloy);
-        CreatePrimitivePart("ESC_Stbd_Heatsink", PrimitiveType.Cube, z4.transform,
-            new Vector3(0.09f, 0.03f, -0.36f), Vector3.zero, new Vector3(0.09f, 0.09f, 0.28f), matDuctAlloy);
+        CreatePrimitivePart("ESC_Controller_Module", PrimitiveType.Cube, z4.transform,
+            new Vector3(-0.08f, 0.14f, -0.36f), Vector3.zero, new Vector3(0.11f, 0.065f, 0.22f), matSiliconIc);
+        CreatePrimitivePart("ESC_Heatsink_Port", PrimitiveType.Cube, z4.transform,
+            new Vector3(-0.08f, 0.02f, -0.36f), Vector3.zero, new Vector3(0.12f, 0.08f, 0.28f), matDuctAlloy);
 
-        // 4 Individually Spinning Side Ducted Fans (Port Fwd, Port Aft, Stbd Fwd, Stbd Aft)
         GameObject sideRoot = new GameObject("Side_Duct_Fans");
         sideRoot.transform.SetParent(enhRoot.transform, false);
         sideDuctFansRoot = sideRoot;
 
-        Mesh sideShroudMesh = AUVMasterworkMeshes.BuildAirfoilShroudMesh("Side_Duct_Cowling", 0.068f, 0.094f, 0.095f, 24);
-        Mesh sideBladeMesh = AUVMasterworkMeshes.BuildSkewedPropellerBlade("Side_Fan_Blade", 0.014f, 0.063f, 0.026f, 0.005f, 38f, 20f, 16f, 4, 6);
+        Mesh sideShroudMesh = AUVMasterworkMeshes.BuildAirfoilShroudMesh("Side_Duct_Cowling", 0.066f, 0.095f, 0.10f, 24, 0.016f);
+        Mesh sideBladeMesh = AUVMasterworkMeshes.BuildSkewedPropellerBlade("Side_Fan_Blade", 0.014f, 0.062f, 0.026f, 0.005f, 38f, 20f, 16f, 4, 6);
 
         string[] fanNames = { "Port_Fwd_Duct_Fan", "Port_Aft_Duct_Fan", "Stbd_Fwd_Duct_Fan", "Stbd_Aft_Duct_Fan" };
         Vector3[] fanPositions = {
-            new Vector3(-0.312f, 0f, -0.20f),
-            new Vector3(-0.308f, 0f, -0.50f),
-            new Vector3( 0.312f, 0f, -0.20f),
-            new Vector3( 0.308f, 0f, -0.50f)
+            new Vector3(-0.295f, 0f, -0.22f),
+            new Vector3(-0.295f, 0f, -0.49f),
+            new Vector3( 0.295f, 0f, -0.22f),
+            new Vector3( 0.295f, 0f, -0.49f)
         };
         float[] fanRotY = { -90f, -90f, 90f, 90f };
 
@@ -389,7 +436,8 @@ public class AUVVisualRig : MonoBehaviour
             fanGlowMats[fi].SetColor("_EmissionColor", Color.black);
             sideImpellers[fi] = BuildSideDuctPod(
                 fanNames[fi], sideRoot.transform, fanPositions[fi], fanRotY[fi],
-                sideShroudMesh, sideBladeMesh, matDuctAlloy, matPropBronze, matChrome, fanGlowMats[fi]);
+                sideShroudMesh, sideBladeMesh, matDuctAlloy, matPropBronze, matChrome, fanGlowMats[fi],
+                out sideBubblePs[fi]);
         }
 
         // =========================================================================
@@ -398,7 +446,6 @@ public class AUVVisualRig : MonoBehaviour
         GameObject z5 = new GameObject("Zone5_Motor_Servo_Bay");
         z5.transform.SetParent(enhRoot.transform, false);
 
-        // Main Brushless Motor Housing with exposed copper stator coils + shaft
         CreatePrimitivePart("Main_Motor_Housing_Fwd", PrimitiveType.Cylinder, z5.transform,
             new Vector3(0f, 0f, -0.68f), new Vector3(90f, 0f, 0f), new Vector3(0.22f, 0.04f, 0.22f), matTitanium);
         CreatePrimitivePart("Main_Motor_Copper_Stator", PrimitiveType.Cylinder, z5.transform,
@@ -408,7 +455,6 @@ public class AUVVisualRig : MonoBehaviour
         CreatePrimitivePart("Main_Prop_DriveShaft", PrimitiveType.Cylinder, z5.transform,
             new Vector3(0f, 0f, -1.03f), new Vector3(90f, 0f, 0f), new Vector3(0.032f, 0.20f, 0.032f), matChrome);
 
-        // 4 Radial Fin Servos
         float[] finAngles = { 45f, 135f, -135f, -45f };
         for (int i = 0; i < 4; i++)
         {
@@ -418,7 +464,7 @@ public class AUVVisualRig : MonoBehaviour
         }
 
         // =========================================================================
-        // ZONE 6 (z = -1.25 .. -0.94): SWEPT NACA X-STERN FINS & SHROUDED 6-BLADE PROP
+        // ZONE 6 (z = -1.28 .. -0.94): SWEPT NACA X-FINS, SHROUD & 6-BLADE PROP
         // =========================================================================
         Mesh finMesh = AUVMasterworkMeshes.BuildSweptNacaFin("XStern_NACA_Fin", 0.23f, 0.18f, 0.135f, 0.024f, 0.055f);
         for (int i = 0; i < 4; i++)
@@ -441,12 +487,12 @@ public class AUVVisualRig : MonoBehaviour
         CreateCustomMeshPart(
             "Propeller_Shroud",
             aftAssembly.transform,
-            AUVMasterworkMeshes.BuildAirfoilShroudMesh("Kort_Nozzle_Shroud", 0.205f, 0.242f, 0.175f, 36),
+            AUVMasterworkMeshes.BuildAirfoilShroudMesh("Kort_Nozzle_Shroud", 0.205f, 0.244f, 0.18f, 36, 0.01f),
             matTitanium);
 
         for (int v = 0; v < 4; v++)
         {
-            GameObject vane = CreatePrimitivePart($"Guide_Vane_{v + 1}", PrimitiveType.Cube, aftAssembly.transform,
+            CreatePrimitivePart($"Guide_Vane_{v + 1}", PrimitiveType.Cube, aftAssembly.transform,
                 Quaternion.Euler(0f, 0f, v * 90f) * new Vector3(0f, 0.125f, 0.048f),
                 new Vector3(0f, 0f, v * 90f),
                 new Vector3(0.010f, 0.17f, 0.065f),
@@ -458,20 +504,31 @@ public class AUVVisualRig : MonoBehaviour
         propGo.transform.localPosition = new Vector3(0f, 0f, -0.022f);
         mainPropeller = propGo.transform;
 
-        CreatePrimitivePart("Prop_Spinner", PrimitiveType.Sphere, mainPropeller,
-            new Vector3(0f, 0f, -0.024f), Vector3.zero, new Vector3(0.072f, 0.072f, 0.15f), matPropBronze);
+        // Sharp conical tail spinner cone matching schematic #37
+        CreateCustomMeshPart("Prop_Tail_Spinner", mainPropeller,
+            AUVMasterworkMeshes.BuildConicalSpinnerMesh("Aft_Tail_Spinner", 0.045f, 0.17f, 24), matChrome);
 
         Mesh aftBladeMesh = AUVMasterworkMeshes.BuildSkewedPropellerBlade(
-            "Aft_Prop_Blade", 0.028f, 0.192f, 0.068f, 0.012f, 44f, 22f, 22f, 6, 8);
+            "Aft_Prop_Blade", 0.028f, 0.194f, 0.070f, 0.012f, 44f, 22f, 22f, 6, 8);
         for (int b = 0; b < 6; b++)
         {
             GameObject bladePivot = CreateCustomMeshPart($"Blade_{b + 1}", mainPropeller, aftBladeMesh, matPropBronze);
             bladePivot.transform.localRotation = Quaternion.Euler(0f, 0f, b * 60f);
         }
 
-        // Cavitation Bubble Wake + DRFM Sonar Ring
-        wakePs = CreateWakeBubbleSystem(enhRoot.transform);
+        // Dual-layer cavitation bubbles & wake mist + DRFM ring
+        wakePs = CreateWakeBubbleSystem(enhRoot.transform, "Prop_Wake_Particles", 120, 0.022f, 0.068f, -0.18f, 0.52f);
+        fineMistPs = CreateWakeBubbleSystem(enhRoot.transform, "Prop_Wake_Mist", 80, 0.010f, 0.026f, -0.06f, 0.30f);
         sonarPulseRing = CreateSonarPulseRing(enhRoot.transform, unlit, out sonarPulseLine);
+
+        // =========================================================================
+        // 3. DISTANT LOD1 LOW-POLY REPRESENTATION & LODGroup
+        // =========================================================================
+        GameObject lod1Go = new GameObject("AUV_LOD1_Distance");
+        lod1Go.transform.SetParent(transform, false);
+        lod1SimpleRoot = lod1Go;
+        CreateCustomMeshPart("LOD1_Hull", lod1Go.transform, AUVMasterworkMeshes.BuildLod1LowPolyHullMesh(), matHullComposite);
+        lod1Go.SetActive(false);
 
         AUV_Telemetry_Client client = GetComponent<AUV_Telemetry_Client>();
         if (client != null)
@@ -481,6 +538,11 @@ public class AUVVisualRig : MonoBehaviour
         }
         SetupWaypointAndUkfVisuals(litShader, client);
         ApplyVariantState();
+    }
+
+    private static void dorsalAlignDvl(Transform dvlT)
+    {
+        dvlT.localPosition = new Vector3(0f, -0.322f, 0.485f);
     }
 
     private void RebindExistingOverlay(Transform enh)
@@ -499,6 +561,7 @@ public class AUVVisualRig : MonoBehaviour
                 if (f != null)
                 {
                     sideImpellers[fi] = f.Find("Impeller");
+                    sideBubblePs[fi] = f.Find("Side_Fan_Bubbles")?.GetComponent<ParticleSystem>();
                     var glowMr = f.Find("Intake_Glow_Ring")?.GetComponent<MeshRenderer>();
                     if (glowMr != null) fanGlowMats[fi] = glowMr.sharedMaterial;
                 }
@@ -509,7 +572,7 @@ public class AUVVisualRig : MonoBehaviour
             finBlades[i] = enh.Find($"XStern_Fin_{i + 1}/Deflection_Pivot");
         }
         vbsBladder = enh.Find("Zone2_VBS_Nav_Bay/Vbs_Active_Bladder");
-        if (vbsBladder != null) vbsBaseScale = new Vector3(0.22f, 0.22f, 0.22f);
+        if (vbsBladder != null) vbsBaseScale = new Vector3(0.28f, 0.28f, 0.28f);
 
         dvlPodOrigin = enh.Find("DVL_4Beam_Emitter");
         if (dvlPodOrigin != null)
@@ -532,6 +595,8 @@ public class AUVVisualRig : MonoBehaviour
         if (ledT != null) pcbLedMat = ledT.GetComponent<MeshRenderer>()?.sharedMaterial;
 
         wakePs = enh.Find("Prop_Wake_Particles")?.GetComponent<ParticleSystem>();
+        fineMistPs = enh.Find("Prop_Wake_Mist")?.GetComponent<ParticleSystem>();
+        lod1SimpleRoot = transform.Find("AUV_LOD1_Distance")?.gameObject;
     }
 
     public void SetTelemetryActuators(float aftRpm, float sideFanRpm, Vector4 finAnglesRad)
@@ -569,33 +634,35 @@ public class AUVVisualRig : MonoBehaviour
     public void ApplyVariantState()
     {
         bool showMasterwork = activeVariant == VisualVariant.EnhancedRestored || activeVariant == VisualVariant.SimplifiedHull;
-        if (originalTripoObject != null)
-        {
-            originalTripoObject.SetActive(activeVariant == VisualVariant.OriginalCutaway);
-        }
-        if (enhancedOverlayRoot != null)
-        {
-            enhancedOverlayRoot.SetActive(showMasterwork);
-        }
-        if (simplifiedHullRoot != null)
-        {
-            simplifiedHullRoot.SetActive(activeVariant == VisualVariant.SimplifiedHull);
-        }
-        if (sideDuctFansRoot != null)
-        {
-            sideDuctFansRoot.SetActive(showMasterwork && sideDuctFansEnabled);
-        }
+        if (originalTripoObject != null) originalTripoObject.SetActive(activeVariant == VisualVariant.OriginalCutaway);
+        if (enhancedOverlayRoot != null) enhancedOverlayRoot.SetActive(showMasterwork);
+        if (simplifiedHullRoot != null) simplifiedHullRoot.SetActive(activeVariant == VisualVariant.SimplifiedHull);
+        if (sideDuctFansRoot != null) sideDuctFansRoot.SetActive(showMasterwork && sideDuctFansEnabled);
     }
 
     void Update()
     {
+        // Distance-based LOD check without overriding explicit variant toggle
+        bool distantLod = false;
+        if (Application.isPlaying && Camera.main != null && lod1SimpleRoot != null)
+        {
+            float camDist = Vector3.Distance(Camera.main.transform.position, transform.position);
+            distantLod = camDist > 26f && activeVariant != VisualVariant.OriginalCutaway;
+            if (enhancedOverlayRoot != null && enhancedOverlayRoot.activeSelf == distantLod)
+            {
+                enhancedOverlayRoot.SetActive(!distantLod);
+                lod1SimpleRoot.SetActive(distantLod);
+            }
+        }
+        if (distantLod) return;
+
         if (dorsalStrobe != null)
         {
             float pulse = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(Time.time * 4.5f), 4f);
-            dorsalStrobe.intensity = 0.4f + 2.2f * pulse;
+            dorsalStrobe.intensity = 0.4f + 2.0f * pulse;
             if (strobeMat != null)
             {
-                strobeMat.SetColor("_EmissionColor", new Color(0.15f, 1.0f, 1.3f) * (0.6f + 2.0f * pulse));
+                strobeMat.SetColor("_EmissionColor", new Color(0.15f, 1.0f, 1.3f) * (0.6f + 1.8f * pulse));
             }
         }
         if (pcbLedMat != null)
@@ -607,25 +674,39 @@ public class AUVVisualRig : MonoBehaviour
         bool showMasterwork = activeVariant == VisualVariant.EnhancedRestored || activeVariant == VisualVariant.SimplifiedHull;
         if (showMasterwork && sideDuctFansEnabled)
         {
-            // Spin all 4 side ducted fans individually from telemetry [PF, PA, SF, SA]
             for (int fi = 0; fi < 4; fi++)
             {
                 float rpm = currentSideRpms[fi];
                 if (sideImpellers[fi] != null)
                 {
-                    // Convert RPM -> deg/s (6 deg per RPM*s), visually clear even at low RPM
                     float degPerSec = Mathf.Clamp(rpm * 1.6f, -2800f, 2800f);
                     sideImpellers[fi].Rotate(Vector3.forward, degPerSec * Time.deltaTime, Space.Self);
                 }
                 if (fanGlowMats[fi] != null)
                 {
                     float norm = Mathf.Clamp01(Mathf.Abs(rpm) / 1800f);
-                    fanGlowMats[fi].SetColor("_EmissionColor", new Color(0.1f, 0.75f, 1.0f) * (norm * 1.8f));
+                    fanGlowMats[fi].SetColor("_EmissionColor", new Color(0.1f, 0.75f, 1.0f) * (norm * 1.6f));
+                }
+                if (sideBubblePs[fi] != null)
+                {
+                    var em = sideBubblePs[fi].emission;
+                    float rate = showWakeBubbles ? Mathf.Clamp((Mathf.Abs(rpm) - 80f) * 0.015f, 0f, 18f) * bubbleIntensityScale : 0f;
+                    em.rateOverTime = rate;
                 }
             }
         }
 
-        // Dynamic VBS oil bladder volumetric response (-0.002 .. +0.002 m^3 -> visible expansion)
+        if (fineMistPs != null)
+        {
+            var mistEm = fineMistPs.emission;
+            mistEm.rateOverTime = showWakeBubbles ? Mathf.Clamp(Mathf.Abs(currentAftRpm) * 0.032f, 2f, 45f) * bubbleIntensityScale : 0f;
+        }
+        if (wakePs != null)
+        {
+            var wakeEm = wakePs.emission;
+            wakeEm.rateOverTime = showWakeBubbles ? Mathf.Clamp(Mathf.Abs(currentAftRpm) * 0.042f, 3f, 55f) * bubbleIntensityScale : 0f;
+        }
+
         if (vbsBladder != null && showMasterwork)
         {
             float factor = Mathf.Clamp(1.0f + currentVbsVolM3 * 165f, 0.66f, 1.38f);
@@ -635,7 +716,6 @@ public class AUVVisualRig : MonoBehaviour
                 vbsBaseScale.z * (0.85f + 0.15f * factor));
         }
 
-        // Deflect X-stern control fins dynamically
         for (int i = 0; i < 4; i++)
         {
             if (finBlades[i] != null)
@@ -645,7 +725,6 @@ public class AUVVisualRig : MonoBehaviour
             }
         }
 
-        // Update 4-beam Janus DVL acoustic rays to seabed (-75m)
         if (dvlPodOrigin != null && showMasterwork)
         {
             Vector3[] dirs = {
@@ -670,7 +749,6 @@ public class AUVVisualRig : MonoBehaviour
             }
         }
 
-        // H. Compact forward DRFM sonar pulse animation right ahead of Rho-C nose
         if (sonarPulseRing != null && showMasterwork)
         {
             float cyc = Application.isPlaying ? Mathf.Repeat(Time.time * 0.55f, 1f) : 0.2f;
@@ -697,9 +775,10 @@ public class AUVVisualRig : MonoBehaviour
         }
     }
 
-    private ParticleSystem CreateWakeBubbleSystem(Transform parent)
+    private ParticleSystem CreateWakeBubbleSystem(
+        Transform parent, string psName, int maxCount, float minSize, float maxSize, float gravity, float alpha)
     {
-        GameObject wakeGo = new GameObject("Prop_Wake_Particles");
+        GameObject wakeGo = new GameObject(psName);
         wakeGo.transform.SetParent(parent, false);
         wakeGo.transform.localPosition = new Vector3(0f, 0f, -1.36f);
         wakeGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
@@ -707,52 +786,53 @@ public class AUVVisualRig : MonoBehaviour
         ParticleSystem ps = wakeGo.AddComponent<ParticleSystem>();
         var main = ps.main;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(1.4f, 2.6f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 1.8f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.018f, 0.068f);
-        main.gravityModifier = -0.16f; // Buoyant micro-bubbles rising slowly toward surface
-        main.startColor = new Color(0.75f, 0.95f, 1.0f, 0.55f);
-        main.maxParticles = 190;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(1.4f, 2.8f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.55f, 1.75f);
+        main.startSize = new ParticleSystem.MinMaxCurve(minSize, maxSize);
+        main.gravityModifier = gravity;
+        main.startColor = new Color(0.75f, 0.95f, 1.0f, alpha);
+        main.maxParticles = maxCount;
 
         var emission = ps.emission;
-        emission.rateOverTime = 24f;
+        emission.rateOverTime = 20f;
 
         var shape = ps.shape;
         shape.shapeType = ParticleSystemShapeType.Cone;
-        shape.angle = 12f;
+        shape.angle = 13f;
         shape.radius = 0.14f;
 
         var noise = ps.noise;
         noise.enabled = true;
-        noise.strength = 0.22f;
+        noise.strength = 0.24f;
         noise.frequency = 0.65f;
         noise.quality = ParticleSystemNoiseQuality.Medium;
 
         var sizeOverLifetime = ps.sizeOverLifetime;
         sizeOverLifetime.enabled = true;
         AnimationCurve sc = new AnimationCurve(
-            new Keyframe(0f, 0.55f),
-            new Keyframe(0.35f, 1.0f),
-            new Keyframe(1.0f, 0.15f));
+            new Keyframe(0f, 0.50f),
+            new Keyframe(0.32f, 1.0f),
+            new Keyframe(1.0f, 0.10f));
         sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(1f, sc);
 
-        var psRenderer = wakeGo.GetComponent<ParticleSystemRenderer>();
-        Shader pShader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
-        if (pShader == null) pShader = Shader.Find("Sprites/Default");
-        if (pShader != null)
-        {
-            Material pMat = new Material(pShader);
-            pMat.SetFloat("_Surface", 1f);
-            pMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            pMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            pMat.SetInt("_ZWrite", 0);
-            pMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            pMat.renderQueue = 3000;
-            pMat.SetTexture("_BaseMap", CreateSpecularBubbleTexture());
-            pMat.SetColor("_BaseColor", new Color(0.82f, 0.96f, 1.0f, 0.52f));
-            psRenderer.sharedMaterial = pMat;
-        }
+        ApplyBubbleParticleMaterial(wakeGo.GetComponent<ParticleSystemRenderer>(), alpha);
         return ps;
+    }
+
+    private static void ApplyBubbleParticleMaterial(ParticleSystemRenderer psRenderer, float alpha)
+    {
+        Shader pShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+        if (pShader == null) return;
+        Material pMat = new Material(pShader);
+        pMat.SetFloat("_Surface", 1f);
+        pMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        pMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        pMat.SetInt("_ZWrite", 0);
+        pMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        pMat.renderQueue = 3000;
+        pMat.SetTexture("_BaseMap", CreateSpecularBubbleTexture());
+        pMat.SetColor("_BaseColor", new Color(0.82f, 0.96f, 1.0f, alpha));
+        psRenderer.sharedMaterial = pMat;
     }
 
     private static Transform CreateSonarPulseRing(Transform parent, Shader unlit, out LineRenderer lineOut)
@@ -774,8 +854,7 @@ public class AUVVisualRig : MonoBehaviour
         }
         if (unlit != null)
         {
-            Material m = new Material(unlit) { color = new Color(0.15f, 0.95f, 1.0f, 0.45f) };
-            lineOut.sharedMaterial = m;
+            lineOut.sharedMaterial = new Material(unlit) { color = new Color(0.15f, 0.95f, 1.0f, 0.40f) };
         }
         return ringGo.transform;
     }
@@ -792,16 +871,12 @@ public class AUVVisualRig : MonoBehaviour
             var mr = wp.GetComponent<MeshRenderer>();
             if (mr != null) mr.sharedMaterial = wpMat;
 
-            plumbLine = wp.GetComponent<LineRenderer>();
-            if (plumbLine == null) plumbLine = wp.AddComponent<LineRenderer>();
+            plumbLine = wp.GetComponent<LineRenderer>() ?? wp.AddComponent<LineRenderer>();
             plumbLine.positionCount = 2;
             plumbLine.startWidth = 0.028f;
             plumbLine.endWidth = 0.028f;
             Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
-            if (unlit != null)
-            {
-                plumbLine.sharedMaterial = new Material(unlit) { color = new Color(0.1f, 0.85f, 1.0f, 0.45f) };
-            }
+            if (unlit != null) plumbLine.sharedMaterial = new Material(unlit) { color = new Color(0.1f, 0.85f, 1.0f, 0.45f) };
         }
 
         if (client != null && client.ukfMarker == null)
@@ -824,7 +899,8 @@ public class AUVVisualRig : MonoBehaviour
 
     private static Transform BuildSideDuctPod(
         string name, Transform parent, Vector3 localPos, float rotYDeg,
-        Mesh shroudMesh, Mesh bladeMesh, Material shroudMat, Material bladeMat, Material hubMat, Material glowMat)
+        Mesh shroudMesh, Mesh bladeMesh, Material shroudMat, Material bladeMat, Material hubMat, Material glowMat,
+        out ParticleSystem sidePsOut)
     {
         GameObject pod = new GameObject(name);
         pod.transform.SetParent(parent, false);
@@ -833,18 +909,16 @@ public class AUVVisualRig : MonoBehaviour
 
         CreateCustomMeshPart("Duct_Shroud", pod.transform, shroudMesh, shroudMat);
 
-        // Glowing thrust ring inside shroud throat
         GameObject ring = CreateCustomMeshPart("Intake_Glow_Ring", pod.transform,
-            AUVMasterworkMeshes.BuildBulkheadRingMesh("GlowRing", 0.065f, 0.070f, 0.012f, 24), glowMat);
+            AUVMasterworkMeshes.BuildBulkheadRingMesh("GlowRing", 0.063f, 0.068f, 0.012f, 24), glowMat);
         ring.transform.localPosition = new Vector3(0f, 0f, 0.036f);
 
-        // 3 Stator mounting struts
         for (int s = 0; s < 3; s++)
         {
             float a = s * 120f;
             CreatePrimitivePart($"Stator_Strut_{s + 1}", PrimitiveType.Cube, pod.transform,
-                Quaternion.Euler(0f, 0f, a) * new Vector3(0f, 0.042f, -0.025f),
-                new Vector3(0f, 0f, a), new Vector3(0.006f, 0.056f, 0.014f), shroudMat);
+                Quaternion.Euler(0f, 0f, a) * new Vector3(0f, 0.040f, -0.024f),
+                new Vector3(0f, 0f, a), new Vector3(0.006f, 0.054f, 0.014f), shroudMat);
         }
 
         GameObject impGo = new GameObject("Impeller");
@@ -858,6 +932,26 @@ public class AUVVisualRig : MonoBehaviour
             GameObject bl = CreateCustomMeshPart($"Blade_{i + 1}", impGo.transform, bladeMesh, bladeMat);
             bl.transform.localRotation = Quaternion.Euler(0f, 0f, i * 60f);
         }
+
+        // Per-fan lightweight micro-bubble emitter
+        GameObject bGo = new GameObject("Side_Fan_Bubbles");
+        bGo.transform.SetParent(pod.transform, false);
+        bGo.transform.localPosition = new Vector3(0f, 0f, 0.06f);
+        sidePsOut = bGo.AddComponent<ParticleSystem>();
+        var main = sidePsOut.main;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.6f, 1.3f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.5f, 1.1f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.010f, 0.024f);
+        main.gravityModifier = -0.14f;
+        main.maxParticles = 24;
+        var em = sidePsOut.emission;
+        em.rateOverTime = 0f;
+        var sh = sidePsOut.shape;
+        sh.shapeType = ParticleSystemShapeType.Cone;
+        sh.angle = 15f;
+        sh.radius = 0.055f;
+        ApplyBubbleParticleMaterial(bGo.GetComponent<ParticleSystemRenderer>(), 0.42f);
 
         return impGo.transform;
     }
@@ -917,9 +1011,6 @@ public class AUVVisualRig : MonoBehaviour
         return m;
     }
 
-    /// <summary>
-    /// Crisp rim-lit spherical bubble texture (specular highlight + hollow bright meniscus).
-    /// </summary>
     private static Texture2D CreateSpecularBubbleTexture()
     {
         const int sz = 48;
@@ -932,11 +1023,7 @@ public class AUVVisualRig : MonoBehaviour
                 float dx = (px - c) / c;
                 float dy = (py - c) / c;
                 float r = Mathf.Sqrt(dx * dx + dy * dy);
-                if (r > 1.0f)
-                {
-                    tex.SetPixel(px, py, Color.clear);
-                    continue;
-                }
+                if (r > 1.0f) { tex.SetPixel(px, py, Color.clear); continue; }
                 float rim = Mathf.Pow(r, 2.4f) * (1f - r) * 3.8f;
                 float spec = Mathf.Exp(-((dx + 0.35f) * (dx + 0.35f) + (dy - 0.35f) * (dy - 0.35f)) * 18f);
                 float alpha = Mathf.Clamp01(0.18f * (1f - r * r) + rim + spec * 0.9f);
