@@ -53,16 +53,31 @@ R_CG_BODY = np.array([0.0, 0.0, Z_G], dtype=np.float64)
 SIDE_FAN_X_FWD = 0.42         # Symmetric Fore Port/Stbd mount ahead of CG
 SIDE_FAN_X_AFT = -0.42        # Symmetric Aft Port/Stbd mount aft of CG
 SIDE_FAN_POSITIONS = np.array([
-    [SIDE_FAN_X_FWD, -0.305, 0.0],  # T1: Port Fwd
-    [SIDE_FAN_X_AFT, -0.305, 0.0],  # T2: Port Aft
-    [SIDE_FAN_X_FWD,  0.305, 0.0],  # T3: Stbd Fwd
-    [SIDE_FAN_X_AFT,  0.305, 0.0],  # T4: Stbd Aft
+    [SIDE_FAN_X_FWD, -0.305, Z_G],  # T1: Port Fwd (equatorial CG plane -> zero roll coupling)
+    [SIDE_FAN_X_AFT, -0.305, Z_G],  # T2: Port Aft
+    [SIDE_FAN_X_FWD,  0.305, Z_G],  # T3: Stbd Fwd
+    [SIDE_FAN_X_AFT,  0.305, Z_G],  # T4: Stbd Aft
 ], dtype=np.float64)
 SIDE_FAN_DIRS = np.array([
     [0.0, 1.0, 0.0],
     [0.0, 1.0, 0.0],
     [0.0, 1.0, 0.0],
     [0.0, 1.0, 0.0],
+], dtype=np.float64)
+
+VERT_FAN_Y_OFFSET = 0.22      # Lateral lever arm for 4x vertical hover/attitude ducted fans
+VERT_FAN_PER_UNIT_MAX = 35.0  # 35 N per vertical ducted fan x 4 = 140 N heave total
+VERT_FAN_POSITIONS = np.array([
+    [SIDE_FAN_X_FWD, -VERT_FAN_Y_OFFSET, 0.0],  # V1: Port Fwd Vertical
+    [SIDE_FAN_X_AFT, -VERT_FAN_Y_OFFSET, 0.0],  # V2: Port Aft Vertical
+    [SIDE_FAN_X_FWD,  VERT_FAN_Y_OFFSET, 0.0],  # V3: Stbd Fwd Vertical
+    [SIDE_FAN_X_AFT,  VERT_FAN_Y_OFFSET, 0.0],  # V4: Stbd Aft Vertical
+], dtype=np.float64)
+VERT_FAN_DIRS = np.array([
+    [0.0, 0.0, 1.0],
+    [0.0, 0.0, 1.0],
+    [0.0, 0.0, 1.0],
+    [0.0, 0.0, 1.0],
 ], dtype=np.float64)
 
 
@@ -75,7 +90,18 @@ def build_side_thruster_matrix() -> np.ndarray:
     return b_side
 
 
+def build_eight_thruster_matrix() -> np.ndarray:
+    """Build full 6x8 effectiveness matrix B_8 = [B_side_horiz (4), B_vert (4)] (rank 5 -> 6 with prop)."""
+    b_eight = np.zeros((6, 8), dtype=np.float64)
+    b_eight[:, 0:4] = build_side_thruster_matrix()
+    for idx in range(4):
+        b_eight[0:3, 4 + idx] = VERT_FAN_DIRS[idx]
+        b_eight[3:6, 4 + idx] = np.cross(VERT_FAN_POSITIONS[idx] - R_CG_BODY, VERT_FAN_DIRS[idx])
+    return b_eight
+
+
 B_SIDE_THRUSTERS = build_side_thruster_matrix()
+B_EIGHT_THRUSTERS = build_eight_thruster_matrix()
 
 REF_RHO = 1025.0          # Reference seawater density (kg/m^3)
 REF_TEMP_C = 15.0         # Reference water temperature (deg C)
@@ -193,15 +219,26 @@ def compute_coriolis(nu, nu_r=None, rho: float = REF_RHO):
 
 def compute_damping(nu_r, rho: float = REF_RHO, viscosity: float = REF_VISCOSITY):
     """
-    Computes negative hydrodynamic damping force -D(nu_r, rho, mu) * nu_r.
+    Computes negative hydrodynamic damping force -D(nu_r, rho, mu) * nu_r plus passive
+    aft X-fin / Kort-shroud weathervane stabilization opposing added-mass Munk instability.
     Linear skin-friction scales with dynamic viscosity mu(T, S);
-    quadratic pressure drag scales with seawater density rho(T, S, z).
+    quadratic pressure drag & fin lift scale with seawater density rho(T, S, z).
     """
     visc_scale = viscosity / REF_VISCOSITY
     rho_scale = rho / REF_RHO
     d_lin = D_LIN * visc_scale
     d_quad = D_QUAD * rho_scale
-    return -(d_lin * nu_r + d_quad * np.abs(nu_r) * nu_r)
+    f_damp = -(d_lin * nu_r + d_quad * np.abs(nu_r) * nu_r)
+
+    # Passive aft tail-shroud & fixed X-fin weathervane restoring + speed-proportional rate damping
+    u_fwd = max(float(nu_r[0]), 0.0)
+    u_spd = abs(float(nu_r[0]))
+    if u_spd > 1e-6:
+        f_damp[3] -= 4.0 * rho_scale * u_spd * nu_r[3]
+        f_damp[4] -= 95.0 * rho_scale * u_fwd * nu_r[2] + 85.0 * rho_scale * u_spd * nu_r[4]
+        f_damp[5] += 95.0 * rho_scale * u_fwd * nu_r[1] - 85.0 * rho_scale * u_spd * nu_r[5]
+
+    return f_damp
 
 def compute_restoring_forces(eta, rho, vbs_volume):
     """
@@ -352,6 +389,8 @@ def compute_actuator_forces(nu, control, rho, side_fan_thrust: float = 0.0):
 def estimate_aft_rpm_from_surge(desired_surge_n: float, u_rel: float) -> float:
     """Invert quadratic propeller model to estimate aft motor RPM for a requested surge thrust."""
     required_prop = float(desired_surge_n) + 1.2 * float(u_rel) * abs(float(u_rel))
+    if abs(required_prop) < 0.20:
+        return 0.0
     rpm = np.sign(required_prop) * np.sqrt(abs(required_prop) / 1.65e-4)
     return float(np.clip(rpm, -MAX_AFT_RPM, MAX_AFT_RPM))
 
@@ -361,11 +400,13 @@ def allocate_actuators(
     nu_r: np.ndarray,
     rho: float,
     enable_side_fans: bool = True,
+    actuator_config: str = "8fan",
 ) -> dict:
     """
     Map desired 6-DOF generalized wrench tau_des onto physical actuators within limits:
     - Main aft propeller RPM ([-2200, 2200])
-    - Flush tunnel thruster ([-75, 75] N) + optional side ducted fans ([-140, 140] N)
+    - Flush tunnel thruster ([-75, 75] N) + 4x horizontal side ducted fans ([-140, 140] N)
+    - Optional 4x vertical hover/attitude ducted fans (8fan full-rank 6-DOF mode, +/-140 N Z, +/-30.8 Nm K, +/-58.8 Nm M)
     - 4x X-stern fins ([-25, 25] deg) + low-speed side-fan differential yaw assist
     """
     u_rel = float(nu_r[0])
@@ -374,7 +415,7 @@ def allocate_actuators(
     aft_rpm = estimate_aft_rpm_from_surge(float(tau_des[0]), u_rel)
     max_surge_n = 1.65e-4 * (MAX_AFT_RPM ** 2)
 
-    # 2. Lateral tunnel thruster + 4x Canted Side Ducted Fans via exact B_side matrix
+    # 2. Lateral tunnel thruster + 4x Equatorial Side Ducted Fans via exact B_side matrix
     tunnel_decay = float(np.exp(-1.4 * abs(u_rel)))
     side_decay = float(np.exp(-0.4 * abs(u_rel)))
     max_tunnel_eff = MAX_LAT_THRUST * tunnel_decay
@@ -407,10 +448,8 @@ def allocate_actuators(
     control = np.array([aft_rpm, lat_cmd, fins[0], fins[1], fins[2], fins[3]], dtype=np.float64)
     tau_base = compute_actuator_forces(nu_r, control, rho, side_fan_thrust=0.0)
 
-    # 4. Exact [Y, N] Fore/Aft Side Fan Allocation on B_side (+0.42 m fore, -0.42 m aft)
-    # Sway gets primary lateral capacity (keeping station against cross-currents), remaining headroom
-    # provides pure Yaw couple, and the stern vectorable Kort nozzle + X-fins handle residual Yaw/Heave.
-    low_speed_yaw_req = float(np.clip(tau_des[5] - tau_base[5], -38.5 if enable_side_fans else -12.0, 38.5 if enable_side_fans else 12.0))
+    # 4. Exact [Y, N] Fore/Aft Horizontal Side Fan Allocation on B_side (+0.42 m fore, -0.42 m aft)
+    low_speed_yaw_req = float(np.clip(tau_des[5] - tau_base[5], -58.8 if enable_side_fans else -12.0, 58.8 if enable_side_fans else 12.0))
     if enable_side_fans:
         inv_decay = 1.0 / max(side_decay, 0.2)
         tot_y_cmd = rem_sway * inv_decay
@@ -423,8 +462,8 @@ def allocate_actuators(
         f_fwd_pair = f_sway_common + f_yaw_diff
         f_aft_pair = f_sway_common - f_yaw_diff
         f_side_cmd = np.array([0.5 * f_fwd_pair, 0.5 * f_aft_pair, 0.5 * f_fwd_pair, 0.5 * f_aft_pair], dtype=np.float64)
+        f_side_cmd = np.where(np.abs(f_side_cmd) < 0.05, 0.0, f_side_cmd)
         tau_side = B_SIDE_THRUSTERS @ (f_side_cmd * side_decay)
-        # Residual yaw not met by saturated side fans is handled by vectorable aft Kort nozzle
         yaw_deficit = low_speed_yaw_req - float(tau_side[5])
         tau_nozzle_yaw = float(np.clip(yaw_deficit, -38.5, 38.5))
         side_fan_rpms = (f_side_cmd / SIDE_FAN_PER_UNIT_MAX) * SIDE_FAN_MAX_RPM
@@ -437,15 +476,43 @@ def allocate_actuators(
         side_fan_cmd = 0.0
         side_fan_rpm = 0.0
 
-    tau_actual = tau_base + tau_side
+    # 5. Optional 4x Vertical Hover/Attitude Thrusters (8fan configuration -> full rank 6)
+    vert_fan_rpms = np.zeros(4, dtype=np.float64)
+    tau_vert = np.zeros(6, dtype=np.float64)
+    req_heave = float(tau_des[2])
+    req_roll_rem = float(tau_des[3] - tau_base[3] - tau_side[3])
+    req_pitch_rem = float(tau_des[4] - tau_base[4] - tau_side[4])
+    if enable_side_fans and actuator_config == "8fan":
+        inv_decay = 1.0 / max(side_decay, 0.25)
+        fz = 0.25 * (req_heave * inv_decay)
+        fk = (req_roll_rem * inv_decay) / (4.0 * VERT_FAN_Y_OFFSET)
+        fm = (req_pitch_rem * inv_decay) / (4.0 * SIDE_FAN_X_FWD)
+        f_vert_raw = np.array([
+            fz - fk - fm,  # V1 Port Fwd
+            fz - fk + fm,  # V2 Port Aft
+            fz + fk - fm,  # V3 Stbd Fwd
+            fz + fk + fm,  # V4 Stbd Aft
+        ], dtype=np.float64)
+        max_v = float(np.max(np.abs(f_vert_raw)))
+        if max_v > VERT_FAN_PER_UNIT_MAX:
+            f_vert_raw = f_vert_raw * (VERT_FAN_PER_UNIT_MAX / max_v)
+        f_vert_cmd = np.where(np.abs(f_vert_raw) < 0.05, 0.0, f_vert_raw)
+        tau_vert = B_EIGHT_THRUSTERS[:, 4:8] @ (f_vert_cmd * side_decay)
+        vert_fan_rpms = (f_vert_cmd / VERT_FAN_PER_UNIT_MAX) * SIDE_FAN_MAX_RPM
+    else:
+        # 4fan fallback: physical fin/nozzle heave deflection when underway (limited when stationary)
+        prop_flow_heave = 20.0 + 25.0 * min(abs(aft_rpm) / 800.0, 1.0)
+        max_heave_4 = prop_flow_heave if enable_side_fans else 25.0
+        tau_vert[2] = float(np.clip(req_heave, -max_heave_4, max_heave_4))
+
+    tau_actual = tau_base + tau_side + tau_vert
     tau_actual[5] += tau_nozzle_yaw
-    max_heave_assist = 65.0 if enable_side_fans else 35.0
-    tau_actual[2] += float(np.clip(tau_des[2], -max_heave_assist, max_heave_assist))
 
     sat_surge = abs(float(tau_des[0])) / max_surge_n
     sat_sway = abs(req_sway) / max_lat_eff
-    sat_fins = float(np.max(np.abs(fins_raw))) / MAX_FIN_ANGLE if speed_sq > 1.0 else 0.0
-    saturation = float(np.clip(max(sat_surge, sat_sway, sat_fins), 0.0, 2.0))
+    sat_fins = 0.0 if (enable_side_fans and actuator_config == "8fan" and speed_sq < 0.6) else (float(np.max(np.abs(fins_raw))) / MAX_FIN_ANGLE if speed_sq > 1.0 else 0.0)
+    sat_heave = abs(req_heave) / max(4.0 * VERT_FAN_PER_UNIT_MAX * side_decay, 35.0)
+    saturation = float(np.clip(max(sat_surge, sat_sway, sat_fins, sat_heave), 0.0, 2.0))
 
     return {
         "control": control,
@@ -454,8 +521,10 @@ def allocate_actuators(
         "side_fan_cmd": side_fan_cmd,
         "side_fan_rpm": side_fan_rpm,
         "side_fan_rpms": side_fan_rpms,
+        "vert_fan_rpms": vert_fan_rpms,
         "fins": fins,
         "saturation": saturation,
+        "actuator_config": actuator_config,
     }
 
 

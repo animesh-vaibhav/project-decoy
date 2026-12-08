@@ -23,6 +23,9 @@ from sota_auv_generator import (
 UDP_IP = "127.0.0.1"
 UDP_PORT_RECEIVE = 5005  # Listening to Unity 3D UI commands (JSON)
 UDP_PORT_SEND = 5006     # Sending 42-float (168-byte) telemetry to Unity 3D
+UDP_PORT_SEND_EXT = 5007 # Sending 14-float (56-byte) V3.9 extended guidance/actuator telemetry
+HULL_RADIUS_M = 0.5 * fossen.DIAMETER  # 0.16 m cylindrical hull half-height
+SEABED_CLEARANCE_M = HULL_RADIUS_M + 0.01  # 0.17 m hull + bottom skeg clearance
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CANDIDATE_ONNX = os.path.join(BASE_DIR, "sota_pinn_nndo_v2.onnx")
@@ -148,16 +151,39 @@ class AUVSimulationBackend:
 
         # Observer & actuator telemetry memory
         self.paused = False
+        self.inspection_mode = False
+        self.seabed_depth_m = 75.0
+        self.seabed_contact = False
+        self.surface_contact = False
+        self.actuator_config = "8fan"  # "8fan" (4H + 4V full-rank 6-DOF) or "4fan" (legacy 5-component)
         self.guidance_mode = "position"  # "position", "velocity", "attitude", or "manual"
+        self.path_mode = "waypoint"      # "waypoint", "patrol", or "survey"
+        self.path_waypoints: list[list[float]] = []
+        self.path_wp_idx = 0
         self.target_vel_body = np.zeros(3, dtype=np.float64)
+        self._vel_sp_ramped = np.zeros(2, dtype=np.float64)
         self.manual_axes = np.zeros(6, dtype=np.float64)  # normalized [-1..1]: surge,sway,heave,roll,pitch,yaw
+        self._manual_ramped = np.zeros(6, dtype=np.float64)
+        self._manual_z_hold = 50.0
+        self._vel_z_hold = 50.0
+        self._prev_guidance_mode = "position"
         self._depth_err_int = 0.0
+        self._att_err_int = np.zeros(3, dtype=np.float64)
+        self._los_y_int = 0.0
+        self._leg_start_xy = np.zeros(2, dtype=np.float64)
+        self._last_wp_xy = np.zeros(2, dtype=np.float64)
+        self._guided_psi = 0.0
+        self._prev_u_cmd_est = 0.0
+        self.last_desired_heading_rad = 0.0
+        self.last_cross_track_m = 0.0
+        self.last_heading_err_rad = 0.0
         self.ndo_z = np.zeros(6, dtype=np.float64)
         self.tau_d_hat = np.zeros(6, dtype=np.float64)
         self.last_tau_cmd = np.zeros(6, dtype=np.float64)
         self.last_aft_rpm = 0.0
         self.last_side_fan_rpm = 0.0
         self.last_side_fan_rpms = np.zeros(4, dtype=np.float64)
+        self.last_vert_fan_rpms = np.zeros(4, dtype=np.float64)
         self.last_fins = np.zeros(4, dtype=np.float64)
         self.last_saturation = 0.0
         self.last_step_ms = 0.0
@@ -254,6 +280,11 @@ class AUVSimulationBackend:
 
         visc_scale = viscosity / fossen.REF_VISCOSITY
         d_forces = -(fossen.D_LIN * visc_scale * nu + fossen.D_QUAD * rho_scale * np.abs(nu) * nu)
+        u_fwd = np.maximum(u, 0.0)
+        u_spd = np.abs(u)
+        d_forces[:, 3] -= 4.0 * rho_scale * u_spd * p
+        d_forces[:, 4] -= 95.0 * rho_scale * u_fwd * w + 85.0 * rho_scale * u_spd * q
+        d_forces[:, 5] += 95.0 * rho_scale * u_fwd * v - 85.0 * rho_scale * u_spd * r
 
         W = m_dry * fossen.GRAVITY
         B = rho * fossen.GRAVITY * (fossen.VOLUME_BASE + self.current_env[4])
@@ -317,15 +348,61 @@ class AUVSimulationBackend:
         }
         return self.ort_session.run(None, inputs)
 
+    @staticmethod
+    def _waterline_submerged_fraction(z_m: float) -> float:
+        """Fraction [0..1] of hull volume submerged across free water surface z in [-R, +R]."""
+        if z_m >= HULL_RADIUS_M:
+            return 1.0
+        if z_m <= -HULL_RADIUS_M:
+            return 0.0
+        return float(np.clip((z_m + HULL_RADIUS_M) / (2.0 * HULL_RADIUS_M), 0.0, 1.0))
+
+    @staticmethod
+    def _generate_path_waypoints(path_mode: str, anchor_x: float, anchor_y: float, depth_z: float) -> list[list[float]]:
+        """Generate smooth Patrol or Survey waypoint sequences anchored cleanly near the current target."""
+        cx = float(anchor_x)
+        cy = float(anchor_y)
+        z = float(depth_z)
+        if path_mode == "patrol":
+            return [
+                [cx + 12.0, cy - 8.0, z],
+                [cx + 12.0, cy + 8.0, z],
+                [cx - 4.0, cy + 8.0, z],
+                [cx - 4.0, cy - 8.0, z],
+            ]
+        if path_mode == "survey":
+            return [
+                [cx + 10.0, cy - 8.0, z],
+                [cx + 10.0, cy + 8.0, z],
+                [cx + 4.0, cy + 8.0, z],
+                [cx + 4.0, cy - 8.0, z],
+                [cx - 2.0, cy - 8.0, z],
+                [cx - 2.0, cy + 8.0, z],
+            ]
+        return []
+
     def apply_ui_payload(self, payload: dict) -> None:
         """Apply a UI JSON command packet from Unity."""
         if payload.get("reset_sim"):
+            prev_seabed = self.seabed_depth_m
+            prev_insp = self.inspection_mode
             self.reset()
+            self.seabed_depth_m = prev_seabed
+            self.inspection_mode = prev_insp
+        if "seabed_depth_m" in payload:
+            self.seabed_depth_m = float(np.clip(payload["seabed_depth_m"], 2.5, 250.0))
         if "init_z" in payload:
-            z_init = float(np.clip(payload["init_z"], 1.5, 120.0))
+            max_z = max(self.seabed_depth_m - SEABED_CLEARANCE_M, 1.5)
+            z_init = float(np.clip(payload["init_z"], 0.16, max_z))
             self.current_x[2] = z_init
             self.ukf.x[2] = z_init
             self.target_state[2] = z_init
+            self._manual_z_hold = z_init
+            self._vel_z_hold = z_init
+        if "inspection_mode" in payload:
+            self.inspection_mode = bool(payload["inspection_mode"])
+        if "actuator_config" in payload and payload["actuator_config"] in ("4fan", "8fan"):
+            self.actuator_config = str(payload["actuator_config"])
 
         mode = payload.get("controller_mode")
         if mode in ("fossen", "pinn"):
@@ -338,8 +415,26 @@ class AUVSimulationBackend:
         self.target_state[1] = float(payload.get("target_y", self.target_state[1]))
         self.target_state[2] = float(payload.get("target_z", self.target_state[2]))
 
+        p_mode = payload.get("path_mode")
+        if p_mode in ("waypoint", "patrol", "survey") and p_mode != self.path_mode:
+            self.path_mode = p_mode
+            self.path_wp_idx = 0
+            if p_mode == "waypoint":
+                self.path_waypoints = []
+            else:
+                self.path_waypoints = self._generate_path_waypoints(
+                    p_mode, self.current_x[0], self.current_x[1], self.target_state[2]
+                )
+                if self.path_waypoints:
+                    self.target_state[0:3] = self.path_waypoints[0]
+
         g_mode = payload.get("guidance_mode")
         if g_mode in ("position", "velocity", "attitude", "manual"):
+            if g_mode != self.guidance_mode:
+                self._manual_z_hold = float(self.current_x[2])
+                self._vel_z_hold = float(self.current_x[2])
+                self._att_err_int[:] = 0.0
+                self._guided_psi = float(self.current_x[5])
             self.guidance_mode = g_mode
         if "target_vx" in payload or "target_vy" in payload or "target_vz" in payload:
             self.target_vel_body[0] = float(np.clip(payload.get("target_vx", self.target_vel_body[0]), -2.8, 2.8))
@@ -403,72 +498,153 @@ class AUVSimulationBackend:
 
     def compute_do_mpc(self, x_clean: np.ndarray, rho: float) -> np.ndarray:
         """
-        Compute cascaded guidance + DO-MPC generalized command, then map onto
-        physical actuators (main prop, tunnel thruster, 4 side duct fans, X-stern fins, VBS).
+        Compute cascaded Adaptive ILOS guidance + DO-MPC generalized command, then map onto
+        physical actuators (main prop, tunnel thruster, 4H/8-fan ducted thrusters, X-stern fins, VBS).
         """
         eta = x_clean[0:6]
         nu = x_clean[6:12]
+
+        # Advance multi-waypoint Patrol / Survey legs smoothly
+        if self.guidance_mode == "position" and self.path_mode in ("patrol", "survey") and self.path_waypoints:
+            wp_cur = self.path_waypoints[self.path_wp_idx % len(self.path_waypoints)]
+            self.target_state[0:3] = wp_cur
+            dist_wp_3d = np.hypot(wp_cur[0] - eta[0], wp_cur[1] - eta[1])
+            if dist_wp_3d < 2.2 and abs(wp_cur[2] - eta[2]) < 1.2:
+                self.path_wp_idx = (self.path_wp_idx + 1) % len(self.path_waypoints)
+                self._leg_start_xy = np.copy(eta[0:2])
+                self._los_y_int = 0.0
+                self.target_state[0:3] = self.path_waypoints[self.path_wp_idx]
+
+        # Track leg origin whenever target XY jumps significantly
+        if float(np.hypot(self.target_state[0] - self._last_wp_xy[0], self.target_state[1] - self._last_wp_xy[1])) > 0.5:
+            self._leg_start_xy = np.copy(eta[0:2])
+            self._last_wp_xy = np.copy(self.target_state[0:2])
+            self._los_y_int = 0.0
 
         c_ps, s_ps = np.cos(eta[5]), np.sin(eta[5])
         err_pos = self.target_state[0:3] - eta[0:3]
         dist_xy = float(np.hypot(err_pos[0], err_pos[1]))
 
         if self.guidance_mode == "velocity":
-            self._depth_err_int = float(np.clip(self._depth_err_int * 0.95, -25.0, 25.0))
-            vbs_target = float(np.clip(-0.0015 * self.target_vel_body[2], -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL))
             self.weathervaning_active = False
+            self.last_cross_track_m = 0.0
+            self.last_desired_heading_rad = float(eta[5])
+            self.last_heading_err_rad = 0.0
+            if abs(self.target_vel_body[2]) >= 0.02:
+                self._vel_z_hold = float(eta[2])
+                w_ref = float(self.target_vel_body[2])
+                self._depth_err_int = float(np.clip(self._depth_err_int * 0.92, -25.0, 25.0))
+                vbs_target = float(np.clip(-0.0015 * w_ref, -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL))
+            else:
+                z_err_vel = self._vel_z_hold - float(eta[2])
+                self._depth_err_int = float(np.clip(self._depth_err_int + z_err_vel * self.dt, -25.0, 25.0))
+                z_dot_cmd = float(np.clip(1.1 * z_err_vel, -0.5, 0.5))
+                w_ref = (
+                    z_dot_cmd + np.sin(eta[4]) * nu[0] - np.cos(eta[4]) * np.sin(eta[3]) * nu[1]
+                ) / max(float(np.cos(eta[4]) * np.cos(eta[3])), 0.25)
+                vbs_target = float(
+                    np.clip(-0.0022 * z_err_vel - 0.0003 * self._depth_err_int, -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL)
+                )
+
+            # Slew-limit step velocity changes within physical thruster acceleration envelope
+            self._vel_sp_ramped[0] += float(np.clip(self.target_vel_body[0] - self._vel_sp_ramped[0], -1.8 * self.dt, 1.8 * self.dt))
+            self._vel_sp_ramped[1] += float(np.clip(self.target_vel_body[1] - self._vel_sp_ramped[1], -0.85 * self.dt, 0.85 * self.dt))
+            v_ref_body = np.array([self._vel_sp_ramped[0], self._vel_sp_ramped[1], w_ref], dtype=np.float64)
             att_err = np.array([self.target_state[3] - eta[3], self.target_state[4] - eta[4], 0.0], dtype=np.float64)
             att_err = (att_err + np.pi) % (2.0 * np.pi) - np.pi
+            self._att_err_int[0:2] = np.clip(self._att_err_int[0:2] + att_err[0:2] * self.dt, -0.35, 0.35)
             nu_dot_ref = np.zeros(6, dtype=np.float64)
-            nu_dot_ref[0:3] = np.array([2.2, 2.0, 2.4]) * (self.target_vel_body - nu[0:3])
-            nu_dot_ref[3:6] = np.array([1.5, 1.5, 0.0]) * att_err - np.array([2.5, 3.0, 2.5]) * nu[3:6]
+            nu_dot_ref[0:3] = np.array([2.2, 2.0, 3.2]) * (v_ref_body - nu[0:3])
+            nu_dot_ref[3:6] = (
+                np.array([12.0, 10.0, 0.0]) * att_err
+                + np.array([2.5, 2.0, 0.0]) * self._att_err_int
+                - np.array([5.5, 5.2, 2.8]) * nu[3:6]
+            )
         elif self.guidance_mode == "attitude":
-            # Hold XYZ softly around target waypoint while tracking user Roll/Pitch/Yaw setpoints
+            # Hold XYZ cleanly while decoupling Roll/Pitch/Yaw setpoints
             self._depth_err_int = float(np.clip(self._depth_err_int + err_pos[2] * self.dt, -25.0, 25.0))
             vbs_target = float(
                 np.clip(-0.0020 * err_pos[2] - 0.0002 * self._depth_err_int, -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL)
             )
             self.weathervaning_active = False
+            self.last_cross_track_m = 0.0
+            self.last_desired_heading_rad = float(self.target_state[5])
             err_eta = self.target_state[0:6] - eta
             err_eta[3:6] = (err_eta[3:6] + np.pi) % (2.0 * np.pi) - np.pi
+            self.last_heading_err_rad = float(err_eta[5])
+            self._att_err_int = np.clip(self._att_err_int + err_eta[3:6] * self.dt, -0.4, 0.4)
             err_body = np.copy(err_eta)
             err_body[0] = c_ps * err_eta[0] + s_ps * err_eta[1]
             err_body[1] = -s_ps * err_eta[0] + c_ps * err_eta[1]
             pos_smooth = np.tanh(err_body) * np.minimum(np.abs(err_body), 2.0)
-            pos_smooth[3:6] = np.tanh(err_body[3:6] * 2.0)  # Linear near 0 deg (zero quadratic deadband)
-            att_gains = np.array([1.0, 1.0, 1.2, 3.2, 3.2, 3.6], dtype=np.float64)
-            nu_dot_ref = att_gains * pos_smooth - self.Kd @ nu
+            pos_smooth[3:6] = np.tanh(err_body[3:6] * 2.2)
+            att_gains = np.array([1.2, 1.2, 1.8, 4.8, 4.8, 4.4], dtype=np.float64)
+            att_int_gains = np.array([0.0, 0.0, 0.0, 2.2, 2.2, 1.0], dtype=np.float64)
+            att_kd = np.array([3.0, 3.0, 4.2, 3.4, 3.8, 3.4], dtype=np.float64)
+            nu_dot_ref = att_gains * pos_smooth + att_int_gains * np.concatenate((np.zeros(3), self._att_err_int)) - att_kd * nu
         elif self.guidance_mode == "manual":
-            # Direct 6-axis pilot control routed through allocator with fly-by-wire SAS (Munk-moment + attitude trim)
-            self._depth_err_int = 0.0
-            vbs_target = float(np.clip(-0.0025 * self.manual_axes[2], -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL))
+            # Fly-by-wire 6-axis pilot control: slew-shaped surge, CG decoupling, Earth depth-hold, Pitch/Roll SAS
+            for ax_idx in range(6):
+                target_ax = self.manual_axes[ax_idx]
+                rate = 6.0 if abs(target_ax) < abs(self._manual_ramped[ax_idx]) else 2.8
+                max_step = rate * self.dt
+                self._manual_ramped[ax_idx] += float(np.clip(target_ax - self._manual_ramped[ax_idx], -max_step, max_step))
+
+            if abs(self._manual_ramped[2]) >= 0.05:
+                self._manual_z_hold = float(eta[2])
+                self._depth_err_int = 0.0
+                vbs_target = float(np.clip(-0.0025 * self._manual_ramped[2], -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL))
+                heave_sas = 0.0
+            else:
+                z_err_man = self._manual_z_hold - float(eta[2])
+                self._depth_err_int = float(np.clip(self._depth_err_int + z_err_man * self.dt, -20.0, 20.0))
+                z_dot_man = (-np.sin(eta[4]) * nu[0] + np.cos(eta[4]) * np.sin(eta[3]) * nu[1] + np.cos(eta[4]) * np.cos(eta[3]) * nu[2])
+                vbs_target = float(np.clip(-0.0020 * z_err_man - 0.0002 * self._depth_err_int, -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL))
+                heave_sas = 110.0 * np.tanh(z_err_man) - 180.0 * z_dot_man
+
             self.weathervaning_active = False
-            manual_scales = np.array([450.0, 160.0, 60.0, 18.0, 24.0, 38.0], dtype=np.float64)
-            # Counteract rotational Munk destabilization + level roll/pitch when sticks are centered
+            self.last_cross_track_m = 0.0
+            self.last_desired_heading_rad = float(eta[5])
+            self.last_heading_err_rad = 0.0
+
+            manual_scales = np.array([360.0, 165.0, 95.0, 22.0, 34.0, 48.0], dtype=np.float64)
+            u_dot_est = (nu[0] - self._prev_u_cmd_est) / max(self.dt, 1e-3)
+            self._prev_u_cmd_est = float(nu[0])
+            cg_pitch_ff = fossen.MASS_DRY * fossen.Z_G * float(np.clip(u_dot_est, -3.5, 3.5))
             c_rot_stab = fossen.compute_coriolis(nu, rho=rho)[3:6]
-            sway_sas = -45.0 * nu[1] if abs(self.manual_axes[1]) < 0.05 else -12.0 * nu[1]
-            roll_trim = -30.0 * eta[3] if abs(self.manual_axes[3]) < 0.05 else 0.0
-            pitch_trim = -42.0 * eta[4] if abs(self.manual_axes[4]) < 0.05 else 0.0
-            yaw_sas = -30.0 * nu[5] if abs(self.manual_axes[5]) < 0.05 else -8.0 * nu[5]
-            tau_manual = manual_scales * self.manual_axes - np.array([15.0, 0.0, 20.0, 6.0, 12.0, 0.0]) * nu
+
+            sway_sas = -65.0 * nu[1] if abs(self._manual_ramped[1]) < 0.05 else -18.0 * nu[1]
+            roll_trim = (-95.0 * eta[3] - 26.0 * nu[3]) if abs(self._manual_ramped[3]) < 0.05 else -12.0 * nu[3]
+            pitch_trim = (-140.0 * eta[4] - 42.0 * nu[4] + cg_pitch_ff) if abs(self._manual_ramped[4]) < 0.05 else (-18.0 * nu[4] + cg_pitch_ff)
+            yaw_sas = -45.0 * nu[5] if abs(self._manual_ramped[5]) < 0.05 else -14.0 * nu[5]
+
+            tau_manual = manual_scales * self._manual_ramped - np.array([42.0, 0.0, 28.0, 6.0, 12.0, 0.0]) * nu
             tau_manual[1] += sway_sas
+            tau_manual[2] += heave_sas
             tau_manual[3] += roll_trim
             tau_manual[4] += pitch_trim
             tau_manual[5] += yaw_sas
             tau_manual[3:6] += c_rot_stab
-            # Compensate net heave buoyancy bias (g_passive[0:3]) while preserving natural metacentric Roll/Pitch stability
+
             g_passive = fossen.compute_restoring_forces(eta, rho, 0.0)
             g_passive[3:6] = 0.0
             vbs_delta = float(np.clip(vbs_target - self.current_env[4], -fossen.VBS_PUMP_RATE * self.dt, fossen.VBS_PUMP_RATE * self.dt))
             self.current_env[4] += vbs_delta
-            alloc = fossen.allocate_actuators(tau_manual + g_passive, nu, rho, enable_side_fans=self.enable_side_fans)
+            alloc = fossen.allocate_actuators(
+                tau_manual + g_passive,
+                nu,
+                rho,
+                enable_side_fans=self.enable_side_fans,
+                actuator_config=self.actuator_config,
+            )
             tau_cmd = np.copy(alloc["tau_actual"])
             tau_cmd[0:3] = np.clip(tau_cmd[0:3], -800.0, 800.0)
-            tau_cmd[3:6] = np.clip(tau_cmd[3:6], -45.0, 45.0)
+            tau_cmd[3:6] = np.clip(tau_cmd[3:6], -120.0, 120.0)
             self.last_tau_cmd = tau_cmd
             self.last_aft_rpm = alloc["aft_rpm"]
             self.last_side_fan_rpm = alloc["side_fan_rpm"]
             self.last_side_fan_rpms = alloc["side_fan_rpms"]
+            self.last_vert_fan_rpms = alloc["vert_fan_rpms"]
             self.last_fins = alloc["fins"]
             self.last_saturation = alloc["saturation"]
             self.last_onnx_ms = 0.0
@@ -476,7 +652,7 @@ class AUVSimulationBackend:
             self.envelope_exceeded = bool(alloc["saturation"] >= 0.99)
             return self.last_tau_cmd
         else:
-            # Outer guidance: update VBS target with integral trim for zero steady-state depth error
+            # Outer guidance: Adaptive ILOS for transit (>= 2.2m) + precision station-keeping (< 2.2m)
             self._depth_err_int = float(np.clip(self._depth_err_int + err_pos[2] * self.dt, -25.0, 25.0))
             vbs_target = float(
                 np.clip(-0.0020 * err_pos[2] - 0.0002 * self._depth_err_int, -fossen.VBS_MAX_DELTA_VOL, fossen.VBS_MAX_DELTA_VOL)
@@ -485,23 +661,79 @@ class AUVSimulationBackend:
             tau_d_ned_y = s_ps * self.tau_d_hat[0] + c_ps * self.tau_d_hat[1]
             lat_cap = 160.0 if self.enable_side_fans else 55.0
 
+            leg_dx = float(self.target_state[0] - self._leg_start_xy[0])
+            leg_dy = float(self.target_state[1] - self._leg_start_xy[1])
+            leg_len = float(np.hypot(leg_dx, leg_dy))
+            if leg_len >= 1.0:
+                alpha_k = float(np.arctan2(leg_dy, leg_dx))
+                y_e = float(-(eta[0] - self._leg_start_xy[0]) * np.sin(alpha_k) + (eta[1] - self._leg_start_xy[1]) * np.cos(alpha_k))
+            else:
+                alpha_k = float(np.arctan2(err_pos[1], err_pos[0])) if dist_xy > 0.25 else float(self.target_state[5])
+                y_e = 0.0
+            self.last_cross_track_m = y_e
+
             guided_target = np.copy(self.target_state)
-            if abs(self.tau_d_hat[1]) > 0.85 * lat_cap or (dist_xy > 2.5 and abs(self.tau_d_hat[1]) > 0.4 * lat_cap):
+            in_transit = dist_xy >= 2.2 or (self.path_mode in ("patrol", "survey") and dist_xy >= 1.4)
+            if in_transit:
+                delta = float(np.clip(0.85 * dist_xy, 2.5, 5.5))
+                self._los_y_int = float(
+                    np.clip(self._los_y_int + y_e * self.dt * (delta / max(np.hypot(delta, y_e), 1e-3)), -5.0, 5.0)
+                )
+                psi_los = alpha_k + float(np.arctan(-(y_e + 0.14 * self._los_y_int) / delta))
+                if abs(self.tau_d_hat[1]) > 0.4 * lat_cap:
+                    req_x = err_pos[0] * 18.0 - tau_d_ned_x
+                    req_y = err_pos[1] * 18.0 - tau_d_ned_y
+                    if np.hypot(req_x, req_y) > 1.0:
+                        psi_los = float(np.arctan2(req_y, req_x))
+                        self.weathervaning_active = True
+                else:
+                    self.weathervaning_active = False
+
+                # Smooth slew-rate limit on desired heading for physically coherent arcs
+                yaw_step = float(((psi_los - self._guided_psi + np.pi) % (2.0 * np.pi)) - np.pi)
+                max_yaw_step = np.radians(32.0) * self.dt
+                self._guided_psi = float(((self._guided_psi + np.clip(yaw_step, -max_yaw_step, max_yaw_step) + np.pi) % (2.0 * np.pi)) - np.pi)
+                guided_target[5] = self._guided_psi
+            elif abs(self.tau_d_hat[1]) > 0.85 * lat_cap:
                 req_x = err_pos[0] * 18.0 - tau_d_ned_x
                 req_y = err_pos[1] * 18.0 - tau_d_ned_y
                 if np.hypot(req_x, req_y) > 1.0:
                     guided_target[5] = float(np.arctan2(req_y, req_x))
                     self.weathervaning_active = True
+                self._guided_psi = guided_target[5]
             else:
                 self.weathervaning_active = False
+                # Smooth blend from transit heading to target heading as vehicle arrives inside 2.2m
+                blend = float(np.clip((dist_xy - 0.8) / 1.4, 0.0, 1.0))
+                dpsi = float(((self._guided_psi - self.target_state[5] + np.pi) % (2.0 * np.pi)) - np.pi)
+                guided_target[5] = float(((self.target_state[5] + blend * dpsi + np.pi) % (2.0 * np.pi)) - np.pi)
 
             err_eta = guided_target[0:6] - eta
             err_eta[3:6] = (err_eta[3:6] + np.pi) % (2.0 * np.pi) - np.pi
+            self.last_desired_heading_rad = float(guided_target[5])
+            self.last_heading_err_rad = float(err_eta[5])
             err_body = np.copy(err_eta)
             err_body[0] = c_ps * err_eta[0] + s_ps * err_eta[1]
             err_body[1] = -s_ps * err_eta[0] + c_ps * err_eta[1]
-            pos_smooth = np.tanh(err_body) * np.minimum(np.abs(err_body), 2.0)
-            nu_dot_ref = self.Kp @ pos_smooth - self.Kd @ nu
+
+            if in_transit:
+                heading_cos = max(0.0, float(np.cos(err_eta[5])))
+                u_cruise = min(1.85, 0.72 * dist_xy) * max(0.15, heading_cos ** 2)
+                if self.path_mode in ("patrol", "survey"):
+                    u_cruise = min(1.65, max(0.65, 0.65 * dist_xy)) * max(0.18, heading_cos ** 2)
+                nu_dot_ref = np.zeros(6, dtype=np.float64)
+                nu_dot_ref[0] = 2.4 * (u_cruise - nu[0])
+                nu_dot_ref[1] = 1.0 * float(np.tanh(err_body[1])) - 3.4 * nu[1]
+                nu_dot_ref[2] = 1.6 * float(np.tanh(err_body[2]) * min(abs(err_body[2]), 2.0)) - 4.2 * nu[2]
+                nu_dot_ref[3] = 14.0 * (-eta[3]) - 6.0 * nu[3]
+                nu_dot_ref[4] = 10.0 * (-eta[4]) - 5.2 * nu[4]
+                nu_dot_ref[5] = 2.6 * float(np.tanh(err_eta[5] * 1.6)) - 3.2 * nu[5]
+            else:
+                pos_smooth = np.tanh(err_body) * np.minimum(np.abs(err_body), 2.0)
+                pos_smooth[3:6] = np.tanh(err_body[3:6] * 2.0)
+                kp_eff = np.array([1.1, 1.1, 1.3, 2.8, 2.8, 2.8], dtype=np.float64)
+                kd_eff = np.array([3.0, 3.0, 4.0, 2.8, 3.2, 3.0], dtype=np.float64)
+                nu_dot_ref = kp_eff * pos_smooth - kd_eff * nu
 
         vbs_delta = float(np.clip(vbs_target - self.current_env[4], -fossen.VBS_PUMP_RATE * self.dt, fossen.VBS_PUMP_RATE * self.dt))
         self.current_env[4] += vbs_delta
@@ -528,15 +760,22 @@ class AUVSimulationBackend:
             tau_mpc = tau_fossen
 
         tau_des = tau_mpc - self.tau_d_hat
-        alloc = fossen.allocate_actuators(tau_des, nu, rho, enable_side_fans=self.enable_side_fans)
+        alloc = fossen.allocate_actuators(
+            tau_des,
+            nu,
+            rho,
+            enable_side_fans=self.enable_side_fans,
+            actuator_config=self.actuator_config,
+        )
         tau_cmd = np.copy(alloc["tau_actual"])
         tau_cmd[0:3] = np.clip(tau_cmd[0:3], -800.0, 800.0)
-        tau_cmd[3:6] = np.clip(tau_cmd[3:6], -45.0, 45.0)
+        tau_cmd[3:6] = np.clip(tau_cmd[3:6], -120.0, 120.0)
 
         self.last_tau_cmd = tau_cmd
         self.last_aft_rpm = alloc["aft_rpm"]
         self.last_side_fan_rpm = alloc["side_fan_rpm"]
         self.last_side_fan_rpms = alloc["side_fan_rpms"]
+        self.last_vert_fan_rpms = alloc["vert_fan_rpms"]
         self.last_fins = alloc["fins"]
         self.last_saturation = alloc["saturation"]
         if self.guidance_mode == "velocity":
@@ -568,27 +807,49 @@ class AUVSimulationBackend:
         viscosity: float,
         t_eval: float | None = None,
     ) -> np.ndarray:
-        """Compute true 6-DOF plant derivatives using ocean currents + Airy surface waves."""
+        """Compute true 6-DOF plant derivatives using ocean currents, waves, and free-surface hydrostatics."""
         eta = state[0:6]
         nu = state[6:12]
         t_cur = self.sim_time_s if t_eval is None else t_eval
+        sub_frac = self._waterline_submerged_fraction(float(eta[2]))
+
         v_wave_ned, tau_wave = fossen.compute_wave_velocity_and_forces(
             eta, t_cur, self.wave_height, self.wave_period, self.wave_dir_deg, rho
         )
+        v_wave_ned = v_wave_ned * sub_frac
+        tau_wave = tau_wave * sub_frac
+
         total_fluid_ned = self.current_vel_ned + v_wave_ned
         nu_r = fossen.compute_relative_velocity(eta, nu, total_fluid_ned)
 
         eta_dot = fossen.compute_kinematics(eta, nu)
         c_forces = fossen.compute_coriolis(nu, nu_r=nu_r, rho=rho)
-        d_forces = fossen.compute_damping(nu_r, rho=rho, viscosity=viscosity)
-        g_forces = fossen.compute_restoring_forces(eta, rho, self.current_env[4])
-        total_forces = tau_cmd + real_tau_d + tau_wave - c_forces + d_forces - g_forces
+        d_forces = fossen.compute_damping(nu_r, rho=rho, viscosity=viscosity) * max(sub_frac, 0.08)
+
+        # Partial-submergence surface hydrostatics at free surface (z <= HULL_RADIUS_M)
+        if sub_frac < 0.9999:
+            W = fossen.MASS_DRY * fossen.GRAVITY
+            B = sub_frac * rho * fossen.GRAVITY * (fossen.VOLUME_BASE + self.current_env[4])
+            phi, theta = eta[3], eta[4]
+            g_forces = np.zeros(6, dtype=np.float64)
+            g_forces[0] = (W - B) * np.sin(theta)
+            g_forces[1] = -(W - B) * np.cos(theta) * np.sin(phi)
+            g_forces[2] = -(W - B) * np.cos(theta) * np.cos(phi)
+            g_forces[3] = (fossen.Z_G * W - fossen.Z_B * B) * np.cos(theta) * np.sin(phi)
+            g_forces[4] = (fossen.Z_G * W - fossen.Z_B * B) * np.sin(theta)
+            d_forces[2] -= 320.0 * (1.0 - sub_frac) * nu[2]
+        else:
+            g_forces = fossen.compute_restoring_forces(eta, rho, self.current_env[4])
+
+        # Hydrodynamic actuators lose submerged efficiency when surfacing above waterline
+        tau_eff = tau_cmd * max(sub_frac, 0.05) if sub_frac < 0.9999 else tau_cmd
+        total_forces = tau_eff + real_tau_d * sub_frac + tau_wave - c_forces + d_forces - g_forces
         _, M_rho_inv = self._get_mass_and_inv(rho)
         nu_dot = M_rho_inv @ total_forces
         return np.concatenate((eta_dot, nu_dot))
 
     def _pack_telemetry(self) -> bytes:
-        """Pack 37 floats (148 bytes): first 32 floats preserve offsets 0..124."""
+        """Pack 42 floats (168 bytes): preserves all slots 0..41 with V3.9 flags."""
         clean_state = self.ukf.x
         c_sound = float(self.current_env[3])
         rho = float(self.current_env[2])
@@ -599,6 +860,10 @@ class AUVSimulationBackend:
             | (2 if self.envelope_exceeded else 0)
             | (4 if self.weathervaning_active else 0)
             | (8 if self.paused else 0)
+            | (16 if self.seabed_contact else 0)
+            | (32 if self.surface_contact else 0)
+            | (64 if self.inspection_mode else 0)
+            | (128 if self.actuator_config == "8fan" else 0)
         )
         return struct.pack(
             "42f",
@@ -646,8 +911,29 @@ class AUVSimulationBackend:
             float(self.last_pinn_residual),
         )
 
+    def _pack_ext_telemetry(self) -> bytes:
+        """Pack 14 floats (56 bytes) on port 5007 with V3.9 guidance, vertical fans, and seabed boundaries."""
+        path_id = 0.0 if self.path_mode == "waypoint" else (1.0 if self.path_mode == "patrol" else 2.0)
+        return struct.pack(
+            "14f",
+            float(self.last_vert_fan_rpms[0]),
+            float(self.last_vert_fan_rpms[1]),
+            float(self.last_vert_fan_rpms[2]),
+            float(self.last_vert_fan_rpms[3]),
+            float(np.degrees(self.last_desired_heading_rad)),
+            float(self.last_cross_track_m),
+            float(np.degrees(self.last_heading_err_rad)),
+            float(self.seabed_depth_m),
+            path_id,
+            float(self.path_wp_idx),
+            float(len(self.path_waypoints)),
+            float(self.target_state[0]),
+            float(self.target_state[1]),
+            float(self.target_state[2]),
+        )
+
     def step(self, add_sensor_noise: bool = True) -> bytes:
-        """Advance UKF, NDO, DO-MPC, 6-DOF RK4 plant, and DRFM by dt and pack 148-byte telemetry."""
+        """Advance UKF, NDO, DO-MPC, 6-DOF RK4 plant, contact boundaries, and DRFM by dt."""
         t_step_start = time.perf_counter()
         depth_m = max(float(self.current_x[2]), 0.1)
         self.current_env[2] = compute_seawater_density(self.current_env[0], self.current_env[1], depth_m)
@@ -655,6 +941,23 @@ class AUVSimulationBackend:
         self.viscosity = compute_seawater_viscosity(self.current_env[0], self.current_env[1])
         rho = float(self.current_env[2])
         visc = float(self.viscosity)
+
+        if self.inspection_mode:
+            self.current_x[3:12] = 0.0
+            self.ukf.x = np.copy(self.current_x)
+            self.last_tau_cmd[:] = 0.0
+            self.last_aft_rpm = 0.0
+            self.last_side_fan_rpm = 0.0
+            self.last_side_fan_rpms[:] = 0.0
+            self.last_vert_fan_rpms[:] = 0.0
+            self.last_fins[:] = 0.0
+            self.last_saturation = 0.0
+            self.envelope_exceeded = False
+            self.weathervaning_active = False
+            self.seabed_contact = False
+            self.surface_contact = False
+            self.last_step_ms = (time.perf_counter() - t_step_start) * 1000.0
+            return self._pack_telemetry()
 
         if self.paused:
             self.last_step_ms = (time.perf_counter() - t_step_start) * 1000.0
@@ -690,6 +993,29 @@ class AUVSimulationBackend:
         self.current_x[3] = (self.current_x[3] + np.pi) % (2.0 * np.pi) - np.pi
         self.current_x[4] = np.clip(self.current_x[4], -np.radians(85.0), np.radians(85.0))
         self.current_x[5] = (self.current_x[5] + np.pi) % (2.0 * np.pi) - np.pi
+
+        # 5. Solid seabed normal reaction + sliding friction + free-surface flag
+        z_contact = max(self.seabed_depth_m - SEABED_CLEARANCE_M, 0.5)
+        if self.current_x[2] >= z_contact:
+            self.seabed_contact = True
+            self.current_x[2] = z_contact
+            R_bn = fossen.compute_rotation_matrix(self.current_x[0:6])
+            v_ned = R_bn @ self.current_x[6:9]
+            if v_ned[2] > 0.0:
+                v_ned[2] = 0.0
+            v_ned[0] *= 0.65
+            v_ned[1] *= 0.65
+            self.current_x[6:9] = R_bn.T @ v_ned
+            self.current_x[3] *= 0.90
+            self.current_x[4] *= 0.90
+            self.current_x[9] *= 0.75
+            self.current_x[10] *= 0.75
+        else:
+            self.seabed_contact = False
+
+        self.surface_contact = bool(self.current_x[2] <= HULL_RADIUS_M + 0.03)
+        self.ukf.x[2] = float(np.clip(self.ukf.x[2], -2.0, z_contact))
+
         self.sim_time_s += dt
         self._has_prev_step = True
         self._prev_rho = rho
@@ -752,8 +1078,10 @@ def main() -> None:
         while True:
             drain_latest_ui_packets(sock, backend)
             packet = backend.step(add_sensor_noise=True)
+            ext_packet = backend._pack_ext_telemetry()
             try:
                 sock.sendto(packet, (UDP_IP, UDP_PORT_SEND))
+                sock.sendto(ext_packet, (UDP_IP, UDP_PORT_SEND_EXT))
             except ConnectionResetError:
                 pass
 
