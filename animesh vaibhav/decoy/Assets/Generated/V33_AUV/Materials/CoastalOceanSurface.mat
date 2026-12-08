@@ -25,17 +25,18 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
+    - _CausticsStrength: 0.55
     - _FresnelPower: 4.2
     - _SeabedY: -11
     - _SimTime: 0
-    - _Smoothness: 128
+    - _Smoothness: 136
     - _WaveDirRad: 0.785
     - _WaveHeight: 0.6
     - _WavePeriod: 6.5
     m_Colors:
     - _DeepColor: {r: 0.05, g: 0.34, b: 0.48, a: 0.86}
-    - _FoamColor: {r: 0.86, g: 0.96, b: 1, a: 1}
+    - _FoamColor: {r: 0.88, g: 0.96999997, b: 1, a: 1}
     - _ShallowColor: {r: 0.14, g: 0.72, b: 0.76, a: 0.76}
-    - _SkyColor: {r: 0.58, g: 0.8399999, b: 0.97999996, a: 1}
+    - _SkyColor: {r: 0.62, g: 0.86, b: 0.98999995, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

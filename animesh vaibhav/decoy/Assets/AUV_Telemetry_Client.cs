@@ -96,6 +96,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
     private bool enableSideFans = true;
     private bool simPaused = false;
     private bool pendingReset = false;
+    private float pendingInitZ = -1f;
     private bool commandDirty = true;
     private float nextSendTime = 0f;
     private const float SendIntervalSec = 0.05f;
@@ -168,6 +169,9 @@ public class AUV_Telemetry_Client : MonoBehaviour
         {
             float zInit = Mathf.Clamp(-transform.position.y, 1.5f, 20f);
             targetDepthZ = zInit;
+            pendingReset = true;
+            pendingInitZ = zInit;
+            commandDirty = true;
             physicalPosition = new Vector3(0f, -zInit, 0f);
             rawNedPosition = new Vector3(0f, 0f, zInit);
             rawUkfNedPos = rawNedPosition;
@@ -566,7 +570,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
         }
 
         int activeCap = Mathf.Clamp(trailLength, 12, MaxBreadcrumbPool);
-        float maxScale = trailStyle == TrailStyle.Cinematic ? 0.092f : 0.064f;
+        float maxScale = trailStyle == TrailStyle.Cinematic ? 0.062f : 0.044f;
         for (int age = 0; age < MaxBreadcrumbPool; age++)
         {
             int idx = (breadcrumbHead - 1 - age + MaxBreadcrumbPool) % MaxBreadcrumbPool;
@@ -757,10 +761,14 @@ public class AUV_Telemetry_Client : MonoBehaviour
         string resetStr = pendingReset ? "true" : "false";
         string sideFansStr = enableSideFans ? "true" : "false";
         string pausedStr = simPaused ? "true" : "false";
+        string initZField = pendingInitZ > 0f
+            ? FormattableString.Invariant($", \"init_z\": {pendingInitZ}")
+            : "";
         pendingReset = false;
+        pendingInitZ = -1f;
 
         string jsonPayload = FormattableString.Invariant(
-            $"{{\"guidance_mode\": \"{guidanceMode}\", \"target_x\": {targetX}, \"target_y\": {targetY}, \"target_z\": {targetDepthZ}, \"target_vx\": {targetVx}, \"target_vy\": {targetVy}, \"target_vz\": {targetVz}, \"current_vx\": {currentVx}, \"current_vy\": {currentVy}, \"dist_force_x\": {distForceX}, \"dist_force_y\": {distForceY}, \"temperature\": {waterTemperature}, \"salinity\": {waterSalinity}, \"wave_height\": {waveHeight}, \"wave_period\": {wavePeriod}, \"wave_direction_deg\": {waveDirectionDeg}, \"drfm_freq_hz\": {drfmFreqKhz * 1000f}, \"drfm_dist_m\": {drfmPhantomRange}, \"drfm_vel_mps\": {drfmPhantomSpeed}, \"controller_mode\": \"{controllerMode}\", \"enable_side_fans\": {sideFansStr}, \"paused\": {pausedStr}, \"reset_sim\": {resetStr}}}"
+            $"{{\"guidance_mode\": \"{guidanceMode}\", \"target_x\": {targetX}, \"target_y\": {targetY}, \"target_z\": {targetDepthZ}, \"target_vx\": {targetVx}, \"target_vy\": {targetVy}, \"target_vz\": {targetVz}, \"current_vx\": {currentVx}, \"current_vy\": {currentVy}, \"dist_force_x\": {distForceX}, \"dist_force_y\": {distForceY}, \"temperature\": {waterTemperature}, \"salinity\": {waterSalinity}, \"wave_height\": {waveHeight}, \"wave_period\": {wavePeriod}, \"wave_direction_deg\": {waveDirectionDeg}, \"drfm_freq_hz\": {drfmFreqKhz * 1000f}, \"drfm_dist_m\": {drfmPhantomRange}, \"drfm_vel_mps\": {drfmPhantomSpeed}, \"controller_mode\": \"{controllerMode}\", \"enable_side_fans\": {sideFansStr}, \"paused\": {pausedStr}, \"reset_sim\": {resetStr}{initZField}}}"
         );
         byte[] payloadBytes = Encoding.UTF8.GetBytes(jsonPayload);
         try

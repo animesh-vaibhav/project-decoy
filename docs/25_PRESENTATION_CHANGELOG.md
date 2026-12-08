@@ -58,7 +58,18 @@ Directly modeled after the 6-zone engineering schematics while keeping `CapsuleC
 
 ---
 
-## 5. Rollback Instructions
-1. Verified baseline snapshot is preserved in `backups/v32_baseline/`.
-2. Original Tripo AUV prefab remains untouched at `Assets/Prefabs/Original/AUV_Original.prefab` (and toggleable anytime via `HULL: TRIPO REF` in HUD).
-3. To restore V3.2 files completely, copy files back from `backups/v32_baseline/` to project root / `animesh vaibhav/decoy/Assets/`.
+## 5. V3.4 Stage-by-Stage Engineering Upgrades (`v3.4-presentation-refinement`)
+
+Built cleanly atop immutable tag `v3.3-working-baseline` (`8c77afc`):
+- **Stage 0 & 1 (CAD Artwork & Materials)**: Added `512×512` brushed composite hull texture + native compressed tangent-space normal map (`_BumpMap`), hollow cupped Zone 1 transducer horns + inner projector dome, yellow-black caution chevrons, Zone 2 pill-shaped titanium VBS pressure vessel with retention saddle + CNC `IMU` + brass gimbaled DVL, Zone 3 two-tone copper/blue cells + Sony `PCM-D50` recorder bezel + `3` SubConn connectors, Zone 4 flush fairing-blended 4 side ducted fans + per-fan micro-bubbles, conical aft tail spinner + `LOD1` distance hull (`[AUVMasterworkMeshes.cs](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/animesh%20vaibhav/decoy/Assets/Scripts/AUVMasterworkMeshes.cs)`, `[AUVVisualRig.cs](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/animesh%20vaibhav/decoy/Assets/Scripts/AUVVisualRig.cs)`).
+- **Stage 2 & 3 (Camera, Trail, Bubbles, Ocean)**: Added 8 smooth-damped camera modes (`Orbit`, `Follow`, `Side`, `Top`, `Rear`, `Underwater`, `Cutaway`, `Bow`) + MMB/Shift+RMB pan + Focus/Reset (`CameraOrbit.cs`); added configurable `Engineering / Cinematic / Hidden` trail styles & `12..84` dot pool length (`AUV_Telemetry_Client.cs`); upgraded GPU Gerstner ocean shader with procedural shallow caustic interference & `LOW / MED / HIGH` quality tiers (`LightweightOcean.shader`, `OceanWaveSurface.cs`).
+- **Stage 4 & 5 (Backend, PINN, HUD)**: Added `"velocity"` body-speed setpoint mode (`target_vx/vy/vz`), polar ocean currents, `init_z` scene-depth spawn synchronization (`CoastalShowcase` `4.5 m`), and expanded UDP telemetry to `42f` (`168` bytes including angular rates `p,q,r`, `last_onnx_ms`, and PINN residual norm). Added 3rd live `Painter2D` chart (`Pos Err vs UKF Err`), live packet `Hz` + latency pill, environmental presets, and complete control audit table (`[docs/27_CONTROL_AUDIT_TABLE.md](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/27_CONTROL_AUDIT_TABLE.md)`).
+- **V3.4 Verified Benchmarks**:
+  - Python Backend: `fossen: 3.562 ms/step`, `pinn: 3.958 ms/step` (`onnx_ms=0.665`, `res=0.0443`), **`17 / 17` pytest passing** (`15` non-UDP + `2` UDP).
+  - Concurrent Live Play Mode (`SampleScene.unity`, `PINN ONNX`, `1280×720`): `20.2 Hz`, `cpuFrameTimeMs = 16.30 ms`, `gpuFrameTimeMs = 6.27 ms`, `triangles = 302,043`, live tracking converged to `(13.82, -8.06, 41.86)` for `(14, -8, 42)` waypoint.
+  - Verified Captures: `v34_stage1_vehicle.png`, `v34_live_samplescene.png`, `v34_live_rear_view.png`, and `v34_live_coastal_fixed.png`.
+
+## 6. Rollback Instructions
+1. Immutable baseline commit & tag are preserved at `v3.3-working-baseline` (`8c77afc`), with an additional pre-V3.3 filesystem copy in `backups/v32_baseline/`.
+2. Original Tripo AUV prefab remains untouched at `Assets/Prefabs/Original/AUV_Original.prefab` (and toggleable live via `HULL: TRIPO REF`).
+3. Every V3.4 development stage sits as a separate clean commit on branch `v3.4-presentation-refinement`.

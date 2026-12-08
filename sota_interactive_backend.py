@@ -320,6 +320,11 @@ class AUVSimulationBackend:
         """Apply a UI JSON command packet from Unity."""
         if payload.get("reset_sim"):
             self.reset()
+        if "init_z" in payload:
+            z_init = float(np.clip(payload["init_z"], 1.5, 72.0))
+            self.current_x[2] = z_init
+            self.ukf.x[2] = z_init
+            self.target_state[2] = z_init
 
         mode = payload.get("controller_mode")
         if mode in ("fossen", "pinn"):
