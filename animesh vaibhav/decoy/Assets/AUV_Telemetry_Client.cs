@@ -7,22 +7,32 @@ using System.Threading;
 using UnityEngine;
 
 /// <summary>
-/// Bidirectional UDP bridge (ports 5005/5006) between the Python 6-DOF Fossen/PINN
-/// backend and Unity 3D scene. Decodes 37-float (148-byte) telemetry packets including
-/// 4 individual side fan RPMs, VBS volume, backend latency, pause state, and manages
-/// trajectory trail, pooled 3D breadcrumb dots, and curved target arc visualization.
+/// Stage 2/5 V3.4 bidirectional UDP bridge (ports 5005/5006) decoding 42-float (168-byte)
+/// telemetry packets: 12-DOF state, angular rates (p,q,r), 4 side fan RPMs, VBS, NDO,
+/// UKF, ONNX inference latency & residual, packet Hz, position/velocity guidance modes,
+/// and configurable real-coordinate breadcrumb trajectory + predicted target arc.
 /// </summary>
 public class AUV_Telemetry_Client : MonoBehaviour
 {
+    public enum TrailStyle
+    {
+        Engineering = 0,
+        Cinematic = 1,
+        Hidden = 2
+    }
+
     public struct TelemetrySnapshot
     {
         public bool connected;
         public bool paused;
+        public float packetRateHz;
         public Vector3 nedPosition;
         public Vector3 targetNedPosition;
         public Vector3 nedEulerRad;
         public float targetHeadingDeg;
         public Vector3 bodyVelocity;
+        public Vector3 targetVelocity;
+        public Vector3 angularVelocityRad;
         public float surgeAcceleration;
         public Vector3 thrustCmd;
         public Vector3 ukfNedPosition;
@@ -40,6 +50,8 @@ public class AUV_Telemetry_Client : MonoBehaviour
         public float saturationRatio;
         public int envelopeFlags;
         public float backendStepMs;
+        public float onnxInferenceMs;
+        public float pinnResidualNorm;
         public Vector3 unityRawPosition;
         public Vector3 unityUkfPosition;
     }
@@ -54,13 +66,20 @@ public class AUV_Telemetry_Client : MonoBehaviour
     [Header("Visualization")]
     public bool useRawPose = false;
     public bool showUkfMarker = true;
-    public bool showBreadcrumbDots = true;
+    public TrailStyle trailStyle = TrailStyle.Engineering;
+    [Range(12, 84)]
+    public int trailLength = 56;
     public float smoothTime = 0.08f;
 
     // Guidance, Environment, Wave & Propulsion command state (NED coordinates)
+    private string guidanceMode = "position"; // "position" or "velocity"
     private float targetX = 0f;
     private float targetY = 0f;
     private float targetDepthZ = 50f;
+    private float targetVx = 0f;
+    private float targetVy = 0f;
+    private float targetVz = 0f;
+
     private float currentVx = 0f;
     private float currentVy = 0f;
     private float distForceX = 0f;
@@ -84,8 +103,8 @@ public class AUV_Telemetry_Client : MonoBehaviour
     private Vector3 positionVelocity = Vector3.zero;
     private TrailRenderer trajectoryTrail;
 
-    // Pooled 3D Breadcrumb Dots along trajectory + Predicted curved arc to Target
-    private const int BreadcrumbPoolSize = 56;
+    // Pooled 3D Breadcrumb Dots strictly using actual recorded positions
+    private const int MaxBreadcrumbPool = 84;
     private Transform breadcrumbRoot;
     private Transform[] breadcrumbPool;
     private Material[] breadcrumbMats;
@@ -106,6 +125,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
     private Vector3 rawNedPosition = new Vector3(0f, 0f, 50f);
     private Vector3 rawNedEulerRad = Vector3.zero;
     private Vector3 rawBodyVelocity = Vector3.zero;
+    private Vector3 rawAngularVelRad = Vector3.zero;
     private float rawSurgeAccel = 0f;
     private float prevSurgeU = 0f;
     private float prevSimTimeForAccel = -1f;
@@ -125,6 +145,9 @@ public class AUV_Telemetry_Client : MonoBehaviour
     private float rawSaturationRatio = 0f;
     private int rawEnvelopeFlags = 1;
     private float rawBackendStepMs = 0f;
+    private float rawOnnxMs = 0f;
+    private float rawPinnRes = 0f;
+    private float rawPacketHz = 0f;
     private long lastPacketUtcTicks = 0;
     private bool clearTrailOnNextFrame = true;
 
@@ -135,6 +158,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
     public float WavePeriod => wavePeriod;
     public float WaveDirectionDeg => waveDirectionDeg;
     public string ControllerMode => controllerMode;
+    public string GuidanceMode => guidanceMode;
     public bool EnableSideFans => enableSideFans;
     public bool IsPaused => simPaused;
 
@@ -142,7 +166,6 @@ public class AUV_Telemetry_Client : MonoBehaviour
     {
         if (transform.position.y > -20f)
         {
-            // Coastal / shallow scene initialization
             float zInit = Mathf.Clamp(-transform.position.y, 1.5f, 20f);
             targetDepthZ = zInit;
             physicalPosition = new Vector3(0f, -zInit, 0f);
@@ -198,10 +221,9 @@ public class AUV_Telemetry_Client : MonoBehaviour
         }
         trajectoryTrail.time = 20f;
         trajectoryTrail.minVertexDistance = 0.22f;
-        trajectoryTrail.startWidth = 0.065f;
-        trajectoryTrail.endWidth = 0.01f;
-        Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
-        if (shader == null) shader = Shader.Find("Sprites/Default");
+        trajectoryTrail.startWidth = 0.055f;
+        trajectoryTrail.endWidth = 0.008f;
+        Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
         if (shader != null)
         {
             Material trailMat = new Material(shader);
@@ -222,18 +244,16 @@ public class AUV_Telemetry_Client : MonoBehaviour
         GameObject rootGo = new GameObject("Trajectory_Breadcrumbs_And_Arc");
         breadcrumbRoot = rootGo.transform;
 
-        Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
-        if (unlit == null) unlit = Shader.Find("Sprites/Default");
-
-        breadcrumbPool = new Transform[BreadcrumbPoolSize];
-        breadcrumbMats = new Material[BreadcrumbPoolSize];
-        for (int i = 0; i < BreadcrumbPoolSize; i++)
+        Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+        breadcrumbPool = new Transform[MaxBreadcrumbPool];
+        breadcrumbMats = new Material[MaxBreadcrumbPool];
+        for (int i = 0; i < MaxBreadcrumbPool; i++)
         {
             GameObject dot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             dot.name = $"Trail_Dot_{i:D2}";
             Destroy(dot.GetComponent<Collider>());
             dot.transform.SetParent(breadcrumbRoot, false);
-            dot.transform.localScale = Vector3.one * 0.065f;
+            dot.transform.localScale = Vector3.one * 0.06f;
             if (unlit != null)
             {
                 Material dm = new Material(unlit);
@@ -250,17 +270,45 @@ public class AUV_Telemetry_Client : MonoBehaviour
         targetArcLine = arcGo.AddComponent<LineRenderer>();
         targetArcLine.useWorldSpace = true;
         targetArcLine.positionCount = 20;
-        targetArcLine.startWidth = 0.024f;
-        targetArcLine.endWidth = 0.012f;
+        targetArcLine.startWidth = 0.022f;
+        targetArcLine.endWidth = 0.010f;
         if (unlit != null)
         {
-            Material am = new Material(unlit) { color = new Color(0.25f, 1.0f, 0.72f, 0.48f) };
-            targetArcLine.sharedMaterial = am;
+            targetArcLine.sharedMaterial = new Material(unlit) { color = new Color(0.25f, 1.0f, 0.72f, 0.48f) };
+        }
+    }
+
+    public void SetTrailStyle(TrailStyle style)
+    {
+        trailStyle = style;
+        ApplyTrailStyle();
+    }
+
+    public void SetTrailLength(int length)
+    {
+        trailLength = Mathf.Clamp(length, 12, MaxBreadcrumbPool);
+        if (trajectoryTrail != null)
+        {
+            trajectoryTrail.time = Mathf.Lerp(8f, 34f, (float)trailLength / MaxBreadcrumbPool);
+        }
+    }
+
+    private void ApplyTrailStyle()
+    {
+        if (trajectoryTrail != null)
+        {
+            trajectoryTrail.enabled = trailStyle != TrailStyle.Hidden;
+            trajectoryTrail.startWidth = trailStyle == TrailStyle.Cinematic ? 0.11f : 0.045f;
+        }
+        if (breadcrumbRoot != null)
+        {
+            breadcrumbRoot.gameObject.SetActive(trailStyle != TrailStyle.Hidden);
         }
     }
 
     public void ClearBreadcrumbs()
     {
+        if (trajectoryTrail != null) trajectoryTrail.Clear();
         if (breadcrumbPool != null)
         {
             for (int i = 0; i < breadcrumbPool.Length; i++)
@@ -299,11 +347,28 @@ public class AUV_Telemetry_Client : MonoBehaviour
         return Quaternion.LookRotation(forwardUnity.normalized, upUnity.normalized);
     }
 
+    public void SetGuidanceMode(string mode)
+    {
+        if (mode == "position" || mode == "velocity")
+        {
+            guidanceMode = mode;
+            commandDirty = true;
+        }
+    }
+
     public void SetGuidanceTarget(float xNorth, float yEast, float zDown)
     {
         targetX = xNorth;
         targetY = yEast;
         targetDepthZ = zDown;
+        commandDirty = true;
+    }
+
+    public void SetGuidanceVelocity(float uRef, float vRef, float wRef)
+    {
+        targetVx = uRef;
+        targetVy = vRef;
+        targetVz = wRef;
         commandDirty = true;
     }
 
@@ -346,10 +411,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
     public void SetSideFansEnabled(bool enabled)
     {
         enableSideFans = enabled;
-        if (visualRig != null)
-        {
-            visualRig.SetSideFansEnabled(enabled);
-        }
+        if (visualRig != null) visualRig.SetSideFansEnabled(enabled);
         commandDirty = true;
     }
 
@@ -380,11 +442,14 @@ public class AUV_Telemetry_Client : MonoBehaviour
             {
                 connected = connected,
                 paused = simPaused || ((rawEnvelopeFlags & 8) != 0),
+                packetRateHz = connected ? rawPacketHz : 0f,
                 nedPosition = rawNedPosition,
                 targetNedPosition = new Vector3(targetX, targetY, targetDepthZ),
                 nedEulerRad = rawNedEulerRad,
                 targetHeadingDeg = tgtHdg,
                 bodyVelocity = rawBodyVelocity,
+                targetVelocity = new Vector3(targetVx, targetVy, targetVz),
+                angularVelocityRad = rawAngularVelRad,
                 surgeAcceleration = rawSurgeAccel,
                 thrustCmd = rawThrustCmd,
                 ukfNedPosition = rawUkfNedPos,
@@ -402,6 +467,8 @@ public class AUV_Telemetry_Client : MonoBehaviour
                 saturationRatio = rawSaturationRatio,
                 envelopeFlags = rawEnvelopeFlags,
                 backendStepMs = rawBackendStepMs,
+                onnxInferenceMs = rawOnnxMs,
+                pinnResidualNorm = rawPinnRes,
                 unityRawPosition = physicalPosition,
                 unityUkfPosition = ukfUnityPosition
             };
@@ -434,7 +501,6 @@ public class AUV_Telemetry_Client : MonoBehaviour
             transform.position = targetPos;
             transform.rotation = targetRot;
             positionVelocity = Vector3.zero;
-            if (trajectoryTrail != null) trajectoryTrail.Clear();
             ClearBreadcrumbs();
             clearTrailOnNextFrame = false;
         }
@@ -460,16 +526,10 @@ public class AUV_Telemetry_Client : MonoBehaviour
             visualRig.SetTelemetryActuators(rpmSnapshot, sideRpmsSnapshot, finsSnapshot, vbsVolSnapshot);
         }
 
-        if (wakeParticles != null)
-        {
-            var emission = wakeParticles.emission;
-            float speedMag = Mathf.Abs(rpmSnapshot);
-            emission.rateOverTime = simPaused ? 0f : Mathf.Clamp(speedMag * 0.045f, 3f, 85f);
-        }
-
         Vector3 unityWaypointPos = NedToUnityPosition(targetX, targetY, targetDepthZ);
         if (waypointMarker != null)
         {
+            waypointMarker.gameObject.SetActive(guidanceMode == "position");
             waypointMarker.position = unityWaypointPos;
         }
 
@@ -479,7 +539,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
             if (showUkfMarker) ukfMarker.position = ukfPos;
         }
 
-        UpdateBreadcrumbsAndTargetArc(unityWaypointPos);
+        UpdateBreadcrumbsAndTargetArc(targetPos, unityWaypointPos);
 
         if (commandDirty || Time.unscaledTime >= nextSendTime)
         {
@@ -489,46 +549,54 @@ public class AUV_Telemetry_Client : MonoBehaviour
         }
     }
 
-    private void UpdateBreadcrumbsAndTargetArc(Vector3 unityWaypointPos)
+    private void UpdateBreadcrumbsAndTargetArc(Vector3 recordedWorldPos, Vector3 unityWaypointPos)
     {
-        if (breadcrumbRoot != null)
-        {
-            breadcrumbRoot.gameObject.SetActive(showBreadcrumbDots);
-        }
-        if (!showBreadcrumbDots || breadcrumbPool == null) return;
+        ApplyTrailStyle();
+        if (trailStyle == TrailStyle.Hidden || breadcrumbPool == null) return;
 
-        Vector3 tailOrigin = transform.position - transform.forward * 1.1f;
-        if (float.IsInfinity(lastDotPos.x) || Vector3.Distance(tailOrigin, lastDotPos) >= 0.55f)
+        // Place dots strictly at real recorded stern coordinates from the backend pose
+        Vector3 tailOrigin = recordedWorldPos - transform.forward * 1.15f;
+        if (float.IsInfinity(lastDotPos.x) || Vector3.Distance(tailOrigin, lastDotPos) >= 0.48f)
         {
             Transform dot = breadcrumbPool[breadcrumbHead];
             dot.position = tailOrigin;
             dot.gameObject.SetActive(true);
             lastDotPos = tailOrigin;
-            breadcrumbHead = (breadcrumbHead + 1) % BreadcrumbPoolSize;
+            breadcrumbHead = (breadcrumbHead + 1) % MaxBreadcrumbPool;
         }
 
-        // Scale & fade pooled breadcrumb dots progressively behind the head index
-        for (int age = 0; age < BreadcrumbPoolSize; age++)
+        int activeCap = Mathf.Clamp(trailLength, 12, MaxBreadcrumbPool);
+        float maxScale = trailStyle == TrailStyle.Cinematic ? 0.092f : 0.064f;
+        for (int age = 0; age < MaxBreadcrumbPool; age++)
         {
-            int idx = (breadcrumbHead - 1 - age + BreadcrumbPoolSize) % BreadcrumbPoolSize;
+            int idx = (breadcrumbHead - 1 - age + MaxBreadcrumbPool) % MaxBreadcrumbPool;
             Transform dot = breadcrumbPool[idx];
-            if (dot == null || !dot.gameObject.activeSelf) continue;
-            float norm = 1f - (float)age / BreadcrumbPoolSize;
-            float s = Mathf.Lerp(0.02f, 0.085f, norm * norm);
+            if (dot == null) continue;
+            if (age >= activeCap)
+            {
+                dot.gameObject.SetActive(false);
+                continue;
+            }
+            if (!dot.gameObject.activeSelf) continue;
+
+            float norm = 1f - (float)age / activeCap;
+            float s = Mathf.Lerp(0.015f, maxScale, norm * norm);
             dot.localScale = Vector3.one * s;
             if (breadcrumbMats[idx] != null)
             {
-                breadcrumbMats[idx].color = new Color(0.18f, 0.92f, 1.0f, 0.85f * norm);
+                Color c = trailStyle == TrailStyle.Cinematic
+                    ? new Color(0.28f, 0.96f, 1.0f, 0.92f * norm)
+                    : new Color(0.16f, 0.85f, 0.95f, 0.72f * norm);
+                breadcrumbMats[idx].color = c;
             }
         }
 
-        // Smooth quadratic Bezier trajectory guidance arc from AUV bow to Target Waypoint
         if (targetArcLine != null)
         {
+            bool showArc = guidanceMode == "position";
             Vector3 p0 = transform.position + transform.forward * 1.25f;
-            Vector3 p2 = unityWaypointPos;
-            float dist = Vector3.Distance(p0, p2);
-            targetArcLine.enabled = dist > 0.6f;
+            float dist = Vector3.Distance(p0, unityWaypointPos);
+            targetArcLine.enabled = showArc && dist > 0.6f;
             if (targetArcLine.enabled)
             {
                 Vector3 p1 = p0 + transform.forward * Mathf.Min(dist * 0.45f, 8.0f);
@@ -537,8 +605,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
                 {
                     float t = (float)i / (count - 1);
                     float u = 1f - t;
-                    Vector3 pt = (u * u) * p0 + (2f * u * t) * p1 + (t * t) * p2;
-                    targetArcLine.SetPosition(i, pt);
+                    targetArcLine.SetPosition(i, (u * u) * p0 + (2f * u * t) * p1 + (t * t) * unityWaypointPos);
                 }
             }
         }
@@ -573,6 +640,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
                 float rho = 1025f, cSound = 1500f, wVel = 0f, rpm = u * 800f, simT = 0f;
                 Vector4 fins = Vector4.zero;
                 float sideRpm = 0f, vbsVol = 0f, sat = 0f, stepMs = 0f;
+                float pRate = 0f, qRate = 0f, rRate = 0f, onnxMs = 0f, pinnRes = 0f;
                 Vector4 sideRpms = Vector4.zero;
                 int envFlags = 1;
 
@@ -617,9 +685,26 @@ public class AUV_Telemetry_Client : MonoBehaviour
                     stepMs = BitConverter.ToSingle(data, 144);
                 }
 
+                if (data.Length >= 168)
+                {
+                    pRate = BitConverter.ToSingle(data, 148);
+                    qRate = BitConverter.ToSingle(data, 152);
+                    rRate = BitConverter.ToSingle(data, 156);
+                    onnxMs = BitConverter.ToSingle(data, 160);
+                    pinnRes = BitConverter.ToSingle(data, 164);
+                }
+
                 lock (telemetryLock)
                 {
+                    long nowTicks = DateTime.UtcNow.Ticks;
                     bool firstPacket = lastPacketUtcTicks == 0;
+                    if (!firstPacket && nowTicks > lastPacketUtcTicks)
+                    {
+                        float dtWall = (float)(nowTicks - lastPacketUtcTicks) / TimeSpan.TicksPerSecond;
+                        float instHz = 1f / Mathf.Max(0.005f, dtWall);
+                        rawPacketHz = rawPacketHz > 0.1f ? Mathf.Lerp(rawPacketHz, instHz, 0.25f) : instHz;
+                    }
+
                     if (prevSimTimeForAccel >= 0f && simT > prevSimTimeForAccel + 0.001f)
                     {
                         float dtPacket = simT - prevSimTimeForAccel;
@@ -636,6 +721,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
                     rawNedPosition = new Vector3(x, y, z);
                     rawNedEulerRad = new Vector3(roll, pitch, yaw);
                     rawBodyVelocity = new Vector3(u, v, wVel);
+                    rawAngularVelRad = new Vector3(pRate, qRate, rRate);
                     rawThrustCmd = new Vector3(tx, ty, tz);
                     rawUkfNedPos = new Vector3(ukfX, ukfY, ukfZ);
                     rawNdoDist = new Vector3(ndoX, ndoY, ndoZ);
@@ -652,7 +738,9 @@ public class AUV_Telemetry_Client : MonoBehaviour
                     rawSaturationRatio = sat;
                     rawEnvelopeFlags = envFlags;
                     rawBackendStepMs = stepMs;
-                    lastPacketUtcTicks = DateTime.UtcNow.Ticks;
+                    rawOnnxMs = onnxMs;
+                    rawPinnRes = pinnRes;
+                    lastPacketUtcTicks = nowTicks;
                     if (firstPacket) clearTrailOnNextFrame = true;
                 }
             }
@@ -672,7 +760,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
         pendingReset = false;
 
         string jsonPayload = FormattableString.Invariant(
-            $"{{\"target_x\": {targetX}, \"target_y\": {targetY}, \"target_z\": {targetDepthZ}, \"current_vx\": {currentVx}, \"current_vy\": {currentVy}, \"dist_force_x\": {distForceX}, \"dist_force_y\": {distForceY}, \"temperature\": {waterTemperature}, \"salinity\": {waterSalinity}, \"wave_height\": {waveHeight}, \"wave_period\": {wavePeriod}, \"wave_direction_deg\": {waveDirectionDeg}, \"drfm_freq_hz\": {drfmFreqKhz * 1000f}, \"drfm_dist_m\": {drfmPhantomRange}, \"drfm_vel_mps\": {drfmPhantomSpeed}, \"controller_mode\": \"{controllerMode}\", \"enable_side_fans\": {sideFansStr}, \"paused\": {pausedStr}, \"reset_sim\": {resetStr}}}"
+            $"{{\"guidance_mode\": \"{guidanceMode}\", \"target_x\": {targetX}, \"target_y\": {targetY}, \"target_z\": {targetDepthZ}, \"target_vx\": {targetVx}, \"target_vy\": {targetVy}, \"target_vz\": {targetVz}, \"current_vx\": {currentVx}, \"current_vy\": {currentVy}, \"dist_force_x\": {distForceX}, \"dist_force_y\": {distForceY}, \"temperature\": {waterTemperature}, \"salinity\": {waterSalinity}, \"wave_height\": {waveHeight}, \"wave_period\": {wavePeriod}, \"wave_direction_deg\": {waveDirectionDeg}, \"drfm_freq_hz\": {drfmFreqKhz * 1000f}, \"drfm_dist_m\": {drfmPhantomRange}, \"drfm_vel_mps\": {drfmPhantomSpeed}, \"controller_mode\": \"{controllerMode}\", \"enable_side_fans\": {sideFansStr}, \"paused\": {pausedStr}, \"reset_sim\": {resetStr}}}"
         );
         byte[] payloadBytes = Encoding.UTF8.GetBytes(jsonPayload);
         try

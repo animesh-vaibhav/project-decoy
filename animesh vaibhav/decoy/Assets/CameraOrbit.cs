@@ -4,8 +4,9 @@ using UnityEngine.InputSystem;
 #endif
 
 /// <summary>
-/// Smooth-damped orbit & inspection camera controller with FreeOrbit, Chase,
-/// PortSide cutaway view, TopDown, CutawayClose, and BowSonar presets.
+/// Stage 2 V3.4 smooth-damped multi-mode simulation camera supporting:
+/// FreeOrbit, Chase, PortSide, TopDown, CutawayClose, BowSonar, Rear, Underwater,
+/// middle-mouse / Shift+RMB panning, scroll zoom, and Focus/Reset.
 /// </summary>
 public class CameraOrbit : MonoBehaviour
 {
@@ -16,21 +17,28 @@ public class CameraOrbit : MonoBehaviour
         PortSide = 2,
         TopDown = 3,
         CutawayClose = 4,
-        BowSonar = 5
+        BowSonar = 5,
+        Rear = 6,
+        Underwater = 7
     }
 
     public Transform target;
     public float distance = 3.2f;
-    public float scrollSpeed = 5.0f;
+    public float scrollSpeed = 4.5f;
     public float orbitSpeed = 150.0f;
+    public float panSpeed = 0.012f;
     public CameraPreset activePreset = CameraPreset.FreeOrbit;
 
-    private float yaw = 118.0f;   // Frame three-quarter Port Cutaway (-X/+Z) cleanly on start
+    private float yaw = 118.0f;
     private float pitch = 11.0f;
     private float desiredDistance = 3.2f;
+    private Vector3 panOffset = Vector3.zero;
+    private Vector3 currentPanOffset = Vector3.zero;
+
     private float yawVel = 0f;
     private float pitchVel = 0f;
     private float distVel = 0f;
+    private Vector3 panVel = Vector3.zero;
 
     void Start()
     {
@@ -48,6 +56,7 @@ public class CameraOrbit : MonoBehaviour
     public void SetPreset(CameraPreset preset)
     {
         activePreset = preset;
+        panOffset = Vector3.zero;
         switch (preset)
         {
             case CameraPreset.PortSide:
@@ -57,18 +66,30 @@ public class CameraOrbit : MonoBehaviour
                 desiredDistance = 2.45f;
                 break;
             case CameraPreset.BowSonar:
-                desiredDistance = 2.65f;
+                desiredDistance = 2.60f;
+                break;
+            case CameraPreset.Rear:
+                desiredDistance = 2.85f;
+                break;
+            case CameraPreset.Underwater:
+                desiredDistance = 3.50f;
                 break;
             case CameraPreset.TopDown:
                 desiredDistance = 12.0f;
                 break;
             case CameraPreset.Chase:
-                desiredDistance = 4.6f;
+                desiredDistance = 4.5f;
                 break;
             default:
-                desiredDistance = Mathf.Clamp(distance, 2.2f, 16f);
+                desiredDistance = Mathf.Clamp(distance, 1.8f, 16f);
                 break;
         }
+    }
+
+    public void FocusVehicle()
+    {
+        panOffset = Vector3.zero;
+        desiredDistance = Mathf.Clamp(desiredDistance, 2.0f, 5.0f);
     }
 
     public void ResetCamera()
@@ -77,6 +98,7 @@ public class CameraOrbit : MonoBehaviour
         yaw = 118f;
         pitch = 11f;
         desiredDistance = 3.2f;
+        panOffset = Vector3.zero;
     }
 
     void LateUpdate()
@@ -84,16 +106,21 @@ public class CameraOrbit : MonoBehaviour
         if (target == null) return;
 
         bool rightDragging = false;
+        bool middleDragging = false;
+        bool shiftHeld = false;
         float mouseDeltaX = 0f;
         float mouseDeltaY = 0f;
         float scrollDelta = 0f;
 
 #if ENABLE_INPUT_SYSTEM
         Mouse mouse = Mouse.current;
+        Keyboard kb = Keyboard.current;
+        shiftHeld = kb != null && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
         if (mouse != null)
         {
             rightDragging = mouse.rightButton.isPressed;
-            if (rightDragging)
+            middleDragging = mouse.middleButton.isPressed;
+            if (rightDragging || middleDragging)
             {
                 Vector2 delta = mouse.delta.ReadValue();
                 mouseDeltaX = delta.x * 0.1f;
@@ -102,8 +129,10 @@ public class CameraOrbit : MonoBehaviour
             scrollDelta = mouse.scroll.ReadValue().y * 0.01f;
         }
 #else
+        shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
         rightDragging = Input.GetMouseButton(1);
-        if (rightDragging)
+        middleDragging = Input.GetMouseButton(2);
+        if (rightDragging || middleDragging)
         {
             mouseDeltaX = Input.GetAxis("Mouse X");
             mouseDeltaY = Input.GetAxis("Mouse Y");
@@ -111,7 +140,12 @@ public class CameraOrbit : MonoBehaviour
         scrollDelta = Input.GetAxis("Mouse ScrollWheel");
 #endif
 
-        if (rightDragging)
+        if (middleDragging || (rightDragging && shiftHeld))
+        {
+            Vector3 panStep = (-transform.right * mouseDeltaX - transform.up * mouseDeltaY) * (panSpeed * Mathf.Max(1.0f, distance));
+            panOffset = Vector3.ClampMagnitude(panOffset + panStep, 6.0f);
+        }
+        else if (rightDragging)
         {
             activePreset = CameraPreset.FreeOrbit;
             yaw += mouseDeltaX * orbitSpeed * 0.02f;
@@ -125,9 +159,10 @@ public class CameraOrbit : MonoBehaviour
             desiredDistance = Mathf.Clamp(desiredDistance, 1.2f, 45f);
         }
 
-        distance = Mathf.SmoothDamp(distance, desiredDistance, ref distVel, 0.14f);
+        distance = Mathf.SmoothDamp(distance, desiredDistance, ref distVel, 0.11f);
+        currentPanOffset = Vector3.SmoothDamp(currentPanOffset, panOffset, ref panVel, 0.10f);
 
-        float smoothT = 0.18f;
+        float smoothT = 0.13f;
         if (activePreset == CameraPreset.Chase)
         {
             yaw = Mathf.SmoothDampAngle(yaw, target.eulerAngles.y + 18f, ref yawVel, smoothT);
@@ -135,21 +170,28 @@ public class CameraOrbit : MonoBehaviour
         }
         else if (activePreset == CameraPreset.PortSide)
         {
-            // Camera at -X looks +X directly onto Port (-X) Cutaway Bay!
             yaw = Mathf.SmoothDampAngle(yaw, target.eulerAngles.y + 90f, ref yawVel, smoothT);
             pitch = Mathf.SmoothDamp(pitch, 6f, ref pitchVel, smoothT);
         }
         else if (activePreset == CameraPreset.CutawayClose)
         {
-            // Three-quarter Port Bow view framing all 6 zones cleanly
             yaw = Mathf.SmoothDampAngle(yaw, target.eulerAngles.y + 118f, ref yawVel, smoothT);
             pitch = Mathf.SmoothDamp(pitch, 11f, ref pitchVel, smoothT);
         }
         else if (activePreset == CameraPreset.BowSonar)
         {
-            // Nose-quarter framing Rho-C Dome & external hydrophones
             yaw = Mathf.SmoothDampAngle(yaw, target.eulerAngles.y + 148f, ref yawVel, smoothT);
             pitch = Mathf.SmoothDamp(pitch, 8f, ref pitchVel, smoothT);
+        }
+        else if (activePreset == CameraPreset.Rear)
+        {
+            yaw = Mathf.SmoothDampAngle(yaw, target.eulerAngles.y + 12f, ref yawVel, smoothT);
+            pitch = Mathf.SmoothDamp(pitch, 10f, ref pitchVel, smoothT);
+        }
+        else if (activePreset == CameraPreset.Underwater)
+        {
+            yaw = Mathf.SmoothDampAngle(yaw, target.eulerAngles.y + 110f, ref yawVel, smoothT);
+            pitch = Mathf.SmoothDamp(pitch, -14f, ref pitchVel, smoothT);
         }
         else if (activePreset == CameraPreset.TopDown)
         {
@@ -158,7 +200,8 @@ public class CameraOrbit : MonoBehaviour
         }
 
         Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
-        Vector3 position = rotation * new Vector3(0.0f, 0.0f, -distance) + target.position;
+        Vector3 focus = target.position + currentPanOffset;
+        Vector3 position = rotation * new Vector3(0.0f, 0.0f, -distance) + focus;
 
         transform.rotation = rotation;
         transform.position = position;

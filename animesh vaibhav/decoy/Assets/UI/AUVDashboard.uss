@@ -4,7 +4,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    padding: 12px;
+    padding: 10px;
     justify-content: space-between;
 }
 
@@ -16,11 +16,11 @@
     border-width: 1px;
     border-color: rgba(32, 212, 242, 0.35);
     border-radius: 8px;
-    padding-left: 14px;
-    padding-right: 12px;
-    padding-top: 6px;
-    padding-bottom: 6px;
-    margin-bottom: 8px;
+    padding-left: 12px;
+    padding-right: 10px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    margin-bottom: 7px;
 }
 
 .top-left {
@@ -29,18 +29,18 @@
 }
 
 .app-title {
-    font-size: 14px;
+    font-size: 13px;
     -unity-font-style: bold;
     color: #E8F4FA;
-    letter-spacing: 0.8px;
-    margin-right: 10px;
+    letter-spacing: 0.7px;
+    margin-right: 8px;
 }
 
 .status-pill {
     font-size: 10px;
     -unity-font-style: bold;
-    padding-left: 8px;
-    padding-right: 8px;
+    padding-left: 7px;
+    padding-right: 7px;
     padding-top: 2px;
     padding-bottom: 2px;
     border-radius: 9px;
@@ -79,16 +79,16 @@
     border-width: 1px;
     border-color: rgba(32, 212, 242, 0.28);
     border-radius: 8px;
-    padding: 10px;
+    padding: 9px;
 }
 
 .control-drawer {
-    width: 312px;
-    max-height: 94%;
+    width: 314px;
+    max-height: 95%;
 }
 
 .drawer-scroll {
-    max-height: 540px;
+    max-height: 550px;
 }
 
 .drawer-scroll .unity-scroller--vertical {
@@ -117,8 +117,8 @@
 .tab-bar {
     flex-direction: row;
     justify-content: space-between;
-    margin-bottom: 8px;
-    padding-bottom: 6px;
+    margin-bottom: 6px;
+    padding-bottom: 5px;
     border-bottom-width: 1px;
     border-bottom-color: rgba(32, 212, 242, 0.22);
 }
@@ -134,8 +134,8 @@
     -unity-font-style: bold;
     padding-left: 4px;
     padding-right: 4px;
-    padding-top: 5px;
-    padding-bottom: 5px;
+    padding-top: 4px;
+    padding-bottom: 4px;
     margin-right: 4px;
 }
 
@@ -155,16 +155,16 @@
 }
 
 .telemetry-card {
-    width: 312px;
+    width: 326px;
 }
 
 .section-header {
     font-size: 10px;
     -unity-font-style: bold;
     color: #20D4F2;
-    letter-spacing: 0.9px;
-    margin-top: 7px;
-    margin-bottom: 4px;
+    letter-spacing: 0.85px;
+    margin-top: 6px;
+    margin-bottom: 3px;
     border-bottom-width: 1px;
     border-bottom-color: rgba(32, 212, 242, 0.22);
     padding-bottom: 2px;
@@ -175,7 +175,7 @@
 }
 
 .slider-row {
-    margin-bottom: 4px;
+    margin-bottom: 3px;
 }
 
 .slider-header {
@@ -197,7 +197,7 @@
 
 .hud-slider {
     margin: 0;
-    height: 17px;
+    height: 16px;
 }
 
 .hud-slider .unity-base-slider__tracker {
@@ -220,7 +220,7 @@
 .btn-row {
     flex-direction: row;
     flex-wrap: wrap;
-    margin-top: 3px;
+    margin-top: 2px;
 }
 
 .hud-btn {
@@ -231,11 +231,11 @@
     color: #DDF2FA;
     font-size: 10px;
     -unity-font-style: bold;
-    padding-left: 8px;
-    padding-right: 8px;
-    padding-top: 4px;
-    padding-bottom: 4px;
-    margin-right: 5px;
+    padding-left: 7px;
+    padding-right: 7px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+    margin-right: 4px;
     margin-bottom: 4px;
     transition-property: background-color, border-color;
     transition-duration: 0.14s;
@@ -261,16 +261,16 @@
 .telem-row {
     flex-direction: row;
     justify-content: space-between;
-    margin-bottom: 3px;
+    margin-bottom: 2px;
 }
 
 .telem-key {
-    font-size: 11px;
+    font-size: 10px;
     color: #9BBAD0;
 }
 
 .telem-val {
-    font-size: 11px;
+    font-size: 10px;
     -unity-font-style: bold;
     color: #E8F8FF;
 }
@@ -287,17 +287,17 @@
     font-size: 9px;
     -unity-font-style: bold;
     color: #84B4CE;
-    margin-top: 4px;
-    margin-bottom: 2px;
+    margin-top: 3px;
+    margin-bottom: 1px;
 }
 
 .sparkline-box {
-    height: 60px;
+    height: 45px;
     background-color: rgba(4, 12, 22, 0.85);
     border-width: 1px;
     border-color: rgba(32, 212, 242, 0.22);
     border-radius: 4px;
-    margin-bottom: 3px;
+    margin-bottom: 2px;
 }
 
 .hint-caption {

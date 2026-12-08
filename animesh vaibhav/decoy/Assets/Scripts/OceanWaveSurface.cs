@@ -3,7 +3,7 @@ using UnityEngine;
 /// <summary>
 /// GPU-driven Gerstner ocean surface controller. Builds a clean subdivided planar mesh
 /// and streams Python wave parameters (_WaveHeight, _WavePeriod, _WaveDirRad, _SimTime)
-/// directly to the Custom/LightweightOcean shader without per-frame CPU vertex updates.
+/// plus Quality Tier controls directly to Custom/LightweightOcean.
 /// </summary>
 [RequireComponent(typeof(MeshFilter))]
 [RequireComponent(typeof(MeshRenderer))]
@@ -23,6 +23,7 @@ public class OceanWaveSurface : MonoBehaviour
     private static readonly int PropWaveDirRad = Shader.PropertyToID("_WaveDirRad");
     private static readonly int PropSimTime = Shader.PropertyToID("_SimTime");
     private static readonly int PropSeabedY = Shader.PropertyToID("_SeabedY");
+    private static readonly int PropCaustics = Shader.PropertyToID("_CausticsStrength");
     private static readonly int PropShallowCol = Shader.PropertyToID("_ShallowColor");
     private static readonly int PropDeepCol = Shader.PropertyToID("_DeepColor");
 
@@ -30,6 +31,21 @@ public class OceanWaveSurface : MonoBehaviour
     {
         BuildGridMesh();
         ApplyOceanMaterial();
+    }
+
+    public void SetQualityTier(int tier)
+    {
+        // 0 = Low (HP iGPU fast), 1 = Medium (default), 2 = High
+        int targetRes = tier == 0 ? 32 : (tier == 1 ? 56 : 76);
+        if (targetRes != gridResolution)
+        {
+            gridResolution = targetRes;
+            BuildGridMesh();
+        }
+        if (oceanMaterial != null)
+        {
+            oceanMaterial.SetFloat(PropCaustics, tier == 0 ? 0.25f : (tier == 1 ? 0.55f : 0.85f));
+        }
     }
 
     private void BuildGridMesh()
@@ -71,7 +87,6 @@ public class OceanWaveSurface : MonoBehaviour
         waveMesh.normals = norms;
         waveMesh.uv = uvs;
         waveMesh.triangles = tris;
-        // Expand bounds vertically so Gerstner displacement never frustum-culls
         waveMesh.bounds = new Bounds(Vector3.zero, new Vector3(surfaceSize, 12f, surfaceSize));
         GetComponent<MeshFilter>().sharedMesh = waveMesh;
         transform.localScale = Vector3.one;
@@ -88,6 +103,7 @@ public class OceanWaveSurface : MonoBehaviour
         }
         oceanMaterial = new Material(shader);
         oceanMaterial.SetFloat(PropSeabedY, seabedY);
+        oceanMaterial.SetFloat(PropCaustics, coastalMode ? 0.72f : 0.45f);
         if (coastalMode)
         {
             oceanMaterial.SetColor(PropShallowCol, new Color(0.14f, 0.72f, 0.76f, 0.76f));
