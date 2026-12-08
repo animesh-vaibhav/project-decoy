@@ -54,6 +54,19 @@ public class AUV_Telemetry_Client : MonoBehaviour
         public float pinnResidualNorm;
         public string controllerMode;
         public string guidanceMode;
+        public string pathMode;
+        public string actuatorConfig;
+        public float seabedDepthM;
+        public bool inspectionMode;
+        public bool seabedContact;
+        public bool surfaceContact;
+        public Vector4 vertFanRpms;
+        public float desiredHeadingDeg;
+        public float crossTrackErrorM;
+        public float headingErrorDeg;
+        public int pathWaypointIndex;
+        public int pathWaypointCount;
+        public Vector3 activeWaypointNed;
         public Vector3 unityRawPosition;
         public Vector3 unityUkfPosition;
         public long packetsSent;
@@ -74,7 +87,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
     public AUVVisualRig visualRig;
 
     [Header("Visualization")]
-    public bool useRawPose = false;
+    public bool useRawPose = true;
     public bool showUkfMarker = true;
     public TrailStyle trailStyle = TrailStyle.Engineering;
     [Range(12, 84)]
@@ -83,6 +96,10 @@ public class AUV_Telemetry_Client : MonoBehaviour
 
     // Guidance, Environment, Wave & Propulsion command state (NED coordinates)
     private string guidanceMode = "position"; // "position", "velocity", "attitude", or "manual"
+    private string pathMode = "waypoint";     // "waypoint", "patrol", or "survey"
+    private string actuatorConfig = "8fan";   // "8fan" (4H + 4V full-rank) or "4fan"
+    private float seabedDepthM = 75f;
+    private bool inspectionMode = false;
     private float targetX = 0f;
     private float targetY = 0f;
     private float targetDepthZ = 50f;
@@ -133,8 +150,10 @@ public class AUV_Telemetry_Client : MonoBehaviour
     private LineRenderer targetArcLine;
 
     private UdpClient udpClient;
+    private UdpClient udpExtClient;
     private IPEndPoint pythonEndpoint;
     private Thread receiveThread;
+    private Thread extReceiveThread;
     private volatile bool isRunning;
 
     private readonly object telemetryLock = new object();
@@ -161,6 +180,15 @@ public class AUV_Telemetry_Client : MonoBehaviour
     private Vector4 rawFinAnglesRad = Vector4.zero;
     private float rawSideFanRpm = 0f;
     private Vector4 rawSideFanRpms = Vector4.zero;
+    private Vector4 rawVertFanRpms = Vector4.zero;
+    private float rawDesiredHeadingDeg = 0f;
+    private float rawCrossTrackM = 0f;
+    private float rawHeadingErrDeg = 0f;
+    private float rawExtSeabedDepthM = 75f;
+    private int rawPathModeId = 0;
+    private int rawPathWpIdx = 0;
+    private int rawPathWpCount = 0;
+    private Vector3 rawActiveWpNed = Vector3.zero;
     private float rawVbsVolM3 = 0f;
     private float rawSaturationRatio = 0f;
     private int rawEnvelopeFlags = 1;
@@ -243,6 +271,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
             transform.position = new Vector3(0f, -50f, 0f);
             physicalPosition = transform.position;
         }
+        useRawPose = true;
         transform.rotation = Quaternion.identity;
         if (visualRig == null) visualRig = GetComponent<AUVVisualRig>();
     }
@@ -268,6 +297,26 @@ public class AUV_Telemetry_Client : MonoBehaviour
                 Name = "AUV_UDP_Receive"
             };
             receiveThread.Start();
+
+            try
+            {
+                udpExtClient = new UdpClient();
+                udpExtClient.ExclusiveAddressUse = false;
+                udpExtClient.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                udpExtClient.Client.Bind(new IPEndPoint(IPAddress.Any, 5007));
+                udpExtClient.Client.ReceiveTimeout = 250;
+                extReceiveThread = new Thread(ReceiveExtData)
+                {
+                    IsBackground = true,
+                    Name = "AUV_UDP_Ext_Receive"
+                };
+                extReceiveThread.Start();
+            }
+            catch (SocketException)
+            {
+                try { udpExtClient?.Close(); } catch (Exception) { }
+                udpExtClient = null;
+            }
         }
         catch (SocketException ex)
         {
@@ -420,6 +469,37 @@ public class AUV_Telemetry_Client : MonoBehaviour
             guidanceMode = mode;
             commandDirty = true;
         }
+    }
+
+    public void SetPathMode(string mode)
+    {
+        if ((mode == "waypoint" || mode == "patrol" || mode == "survey") && pathMode != mode)
+        {
+            pathMode = mode;
+            commandDirty = true;
+        }
+    }
+
+    public void SetActuatorConfig(string cfg)
+    {
+        if ((cfg == "8fan" || cfg == "4fan") && actuatorConfig != cfg)
+        {
+            actuatorConfig = cfg;
+            commandDirty = true;
+        }
+    }
+
+    public void SetSceneBoundaries(float seabedDepthMeters, bool isInspection)
+    {
+        seabedDepthM = Mathf.Clamp(seabedDepthMeters, 2.5f, 250f);
+        inspectionMode = isInspection;
+        if (visualRig != null) visualRig.SetSeabedDepth(seabedDepthM);
+        commandDirty = true;
+    }
+
+    public void SetRawPose(bool raw)
+    {
+        useRawPose = raw;
     }
 
     public void SetGuidanceTarget(float xNorth, float yEast, float zDown)
@@ -599,9 +679,12 @@ public class AUV_Telemetry_Client : MonoBehaviour
         {
             bool connected = lastPacketUtcTicks > 0 &&
                 (DateTime.UtcNow.Ticks - lastPacketUtcTicks) < TimeSpan.FromSeconds(1.5).Ticks;
-            float dx = targetX - rawNedPosition.x;
-            float dy = targetY - rawNedPosition.y;
-            float tgtHdg = (dx * dx + dy * dy) > 0.04f ? Mathf.Atan2(dy, dx) * Mathf.Rad2Deg : rawNedEulerRad.z * Mathf.Rad2Deg;
+            float effTargetX = (pathMode != "waypoint" && rawPathWpCount > 0) ? rawActiveWpNed.x : targetX;
+            float effTargetY = (pathMode != "waypoint" && rawPathWpCount > 0) ? rawActiveWpNed.y : targetY;
+            float effTargetZ = (pathMode != "waypoint" && rawPathWpCount > 0) ? rawActiveWpNed.z : targetDepthZ;
+            float dx = effTargetX - rawNedPosition.x;
+            float dy = effTargetY - rawNedPosition.y;
+            float tgtHdg = (dx * dx + dy * dy) > 0.04f ? Mathf.Atan2(dy, dx) * Mathf.Rad2Deg : rawDesiredHeadingDeg;
 
             return new TelemetrySnapshot
             {
@@ -609,7 +692,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
                 paused = simPaused || ((rawEnvelopeFlags & 8) != 0),
                 packetRateHz = connected ? rawPacketHz : 0f,
                 nedPosition = rawNedPosition,
-                targetNedPosition = new Vector3(targetX, targetY, targetDepthZ),
+                targetNedPosition = new Vector3(effTargetX, effTargetY, effTargetZ),
                 nedEulerRad = rawNedEulerRad,
                 targetHeadingDeg = tgtHdg,
                 bodyVelocity = rawBodyVelocity,
@@ -628,6 +711,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
                 finAnglesRad = rawFinAnglesRad,
                 sideFanRpm = rawSideFanRpm,
                 sideFanRpms = rawSideFanRpms,
+                vertFanRpms = rawVertFanRpms,
                 vbsVolumeM3 = rawVbsVolM3,
                 saturationRatio = rawSaturationRatio,
                 envelopeFlags = rawEnvelopeFlags,
@@ -636,6 +720,18 @@ public class AUV_Telemetry_Client : MonoBehaviour
                 pinnResidualNorm = rawPinnRes,
                 controllerMode = controllerMode,
                 guidanceMode = guidanceMode,
+                pathMode = pathMode,
+                actuatorConfig = (rawEnvelopeFlags & 128) != 0 ? "8fan" : actuatorConfig,
+                seabedDepthM = seabedDepthM,
+                inspectionMode = inspectionMode || ((rawEnvelopeFlags & 64) != 0),
+                seabedContact = (rawEnvelopeFlags & 16) != 0,
+                surfaceContact = (rawEnvelopeFlags & 32) != 0,
+                desiredHeadingDeg = rawDesiredHeadingDeg,
+                crossTrackErrorM = rawCrossTrackM,
+                headingErrorDeg = rawHeadingErrDeg,
+                pathWaypointIndex = rawPathWpIdx,
+                pathWaypointCount = rawPathWpCount,
+                activeWaypointNed = new Vector3(effTargetX, effTargetY, effTargetZ),
                 unityRawPosition = physicalPosition,
                 unityUkfPosition = ukfUnityPosition,
                 packetsSent = Interlocked.Read(ref packetsSentCount),
@@ -751,7 +847,9 @@ public class AUV_Telemetry_Client : MonoBehaviour
             visualRig.SetTelemetryActuators(rpmSnapshot, sideRpmsSnapshot, finsSnapshot, vbsVolSnapshot);
         }
 
-        Vector3 unityWaypointPos = NedToUnityPosition(targetX, targetY, targetDepthZ);
+        Vector3 unityWaypointPos = (pathMode != "waypoint" && rawPathWpCount > 0)
+            ? NedToUnityPosition(rawActiveWpNed.x, rawActiveWpNed.y, rawActiveWpNed.z)
+            : NedToUnityPosition(targetX, targetY, targetDepthZ);
         if (commandDirty || Time.unscaledTime >= nextSendTime)
         {
             SendInteractiveData();
@@ -992,6 +1090,55 @@ public class AUV_Telemetry_Client : MonoBehaviour
         }
     }
 
+    private void ReceiveExtData()
+    {
+        IPEndPoint anyIP = new IPEndPoint(IPAddress.Any, 0);
+        while (isRunning)
+        {
+            try
+            {
+                byte[] data = udpExtClient.Receive(ref anyIP);
+                if (data == null || data.Length < 56) continue;
+                Vector4 vRpms = new Vector4(
+                    BitConverter.ToSingle(data, 0),
+                    BitConverter.ToSingle(data, 4),
+                    BitConverter.ToSingle(data, 8),
+                    BitConverter.ToSingle(data, 12)
+                );
+                float dHdg = BitConverter.ToSingle(data, 16);
+                float cte = BitConverter.ToSingle(data, 20);
+                float hErr = BitConverter.ToSingle(data, 24);
+                float sbDepth = BitConverter.ToSingle(data, 28);
+                int pModeId = Mathf.RoundToInt(BitConverter.ToSingle(data, 32));
+                int wpIdx = Mathf.RoundToInt(BitConverter.ToSingle(data, 36));
+                int wpCount = Mathf.RoundToInt(BitConverter.ToSingle(data, 40));
+                Vector3 wpNed = new Vector3(
+                    BitConverter.ToSingle(data, 44),
+                    BitConverter.ToSingle(data, 48),
+                    BitConverter.ToSingle(data, 52)
+                );
+                lock (telemetryLock)
+                {
+                    rawVertFanRpms = vRpms;
+                    rawDesiredHeadingDeg = dHdg;
+                    rawCrossTrackM = cte;
+                    rawHeadingErrDeg = hErr;
+                    rawExtSeabedDepthM = sbDepth;
+                    rawPathModeId = pModeId;
+                    rawPathWpIdx = wpIdx;
+                    rawPathWpCount = wpCount;
+                    rawActiveWpNed = wpNed;
+                }
+            }
+            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.TimedOut || ex.SocketErrorCode == SocketError.ConnectionReset) { }
+            catch (ObjectDisposedException) { break; }
+            catch (Exception)
+            {
+                if (!isRunning) break;
+            }
+        }
+    }
+
     private void SendInteractiveData()
     {
         if (udpClient == null || pythonEndpoint == null) return;
@@ -999,6 +1146,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
         string resetStr = pendingReset ? "true" : "false";
         string sideFansStr = enableSideFans ? "true" : "false";
         string pausedStr = simPaused ? "true" : "false";
+        string inspStr = inspectionMode ? "true" : "false";
         string initZField = pendingInitZ > 0f
             ? FormattableString.Invariant($", \"init_z\": {pendingInitZ}")
             : "";
@@ -1006,7 +1154,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
         pendingInitZ = -1f;
 
         string jsonPayload = FormattableString.Invariant(
-            $"{{\"guidance_mode\": \"{guidanceMode}\", \"target_x\": {targetX}, \"target_y\": {targetY}, \"target_z\": {targetDepthZ}, \"target_vx\": {targetVx}, \"target_vy\": {targetVy}, \"target_vz\": {targetVz}, \"target_roll_deg\": {targetRollDeg}, \"target_pitch_deg\": {targetPitchDeg}, \"target_yaw_deg\": {targetYawDeg}, \"manual_surge\": {manualSurge}, \"manual_sway\": {manualSway}, \"manual_heave\": {manualHeave}, \"manual_roll\": {manualRoll}, \"manual_pitch\": {manualPitch}, \"manual_yaw\": {manualYaw}, \"current_vx\": {currentVx}, \"current_vy\": {currentVy}, \"dist_force_x\": {distForceX}, \"dist_force_y\": {distForceY}, \"temperature\": {waterTemperature}, \"salinity\": {waterSalinity}, \"wave_height\": {waveHeight}, \"wave_period\": {wavePeriod}, \"wave_direction_deg\": {waveDirectionDeg}, \"drfm_freq_hz\": {drfmFreqKhz * 1000f}, \"drfm_dist_m\": {drfmPhantomRange}, \"drfm_vel_mps\": {drfmPhantomSpeed}, \"controller_mode\": \"{controllerMode}\", \"enable_side_fans\": {sideFansStr}, \"paused\": {pausedStr}, \"reset_sim\": {resetStr}{initZField}}}"
+            $"{{\"guidance_mode\": \"{guidanceMode}\", \"path_mode\": \"{pathMode}\", \"actuator_config\": \"{actuatorConfig}\", \"seabed_depth_m\": {seabedDepthM}, \"inspection_mode\": {inspStr}, \"target_x\": {targetX}, \"target_y\": {targetY}, \"target_z\": {targetDepthZ}, \"target_vx\": {targetVx}, \"target_vy\": {targetVy}, \"target_vz\": {targetVz}, \"target_roll_deg\": {targetRollDeg}, \"target_pitch_deg\": {targetPitchDeg}, \"target_yaw_deg\": {targetYawDeg}, \"manual_surge\": {manualSurge}, \"manual_sway\": {manualSway}, \"manual_heave\": {manualHeave}, \"manual_roll\": {manualRoll}, \"manual_pitch\": {manualPitch}, \"manual_yaw\": {manualYaw}, \"current_vx\": {currentVx}, \"current_vy\": {currentVy}, \"dist_force_x\": {distForceX}, \"dist_force_y\": {distForceY}, \"temperature\": {waterTemperature}, \"salinity\": {waterSalinity}, \"wave_height\": {waveHeight}, \"wave_period\": {wavePeriod}, \"wave_direction_deg\": {waveDirectionDeg}, \"drfm_freq_hz\": {drfmFreqKhz * 1000f}, \"drfm_dist_m\": {drfmPhantomRange}, \"drfm_vel_mps\": {drfmPhantomSpeed}, \"controller_mode\": \"{controllerMode}\", \"enable_side_fans\": {sideFansStr}, \"paused\": {pausedStr}, \"reset_sim\": {resetStr}{initZField}}}"
         );
         byte[] payloadBytes = Encoding.UTF8.GetBytes(jsonPayload);
         try
@@ -1040,10 +1188,20 @@ public class AUV_Telemetry_Client : MonoBehaviour
             try { udpClient.Close(); } catch (Exception) { }
             udpClient = null;
         }
+        if (udpExtClient != null)
+        {
+            try { udpExtClient.Close(); } catch (Exception) { }
+            udpExtClient = null;
+        }
         if (receiveThread != null && receiveThread.IsAlive)
         {
             receiveThread.Join(500);
             receiveThread = null;
+        }
+        if (extReceiveThread != null && extReceiveThread.IsAlive)
+        {
+            extReceiveThread.Join(500);
+            extReceiveThread = null;
         }
     }
 }

@@ -29,7 +29,7 @@
 }
 
 .app-title {
-    font-size: 13px;
+    font-size: 14px;
     -unity-font-style: bold;
     color: #E8F4FA;
     letter-spacing: 0.7px;
@@ -37,7 +37,7 @@
 }
 
 .status-pill {
-    font-size: 10px;
+    font-size: 11px;
     -unity-font-style: bold;
     padding-left: 7px;
     padding-right: 7px;
@@ -83,12 +83,12 @@
 }
 
 .control-drawer {
-    width: 314px;
+    width: 342px;
     max-height: 95%;
 }
 
 .drawer-scroll {
-    max-height: 550px;
+    max-height: 585px;
 }
 
 .drawer-scroll .unity-scroller--vertical {
@@ -130,12 +130,12 @@
     border-color: rgba(32, 212, 242, 0.22);
     border-radius: 5px;
     color: #9EC4DC;
-    font-size: 10px;
+    font-size: 11px;
     -unity-font-style: bold;
-    padding-left: 4px;
-    padding-right: 4px;
-    padding-top: 4px;
-    padding-bottom: 4px;
+    padding-left: 5px;
+    padding-right: 5px;
+    padding-top: 5px;
+    padding-bottom: 5px;
     margin-right: 4px;
 }
 
@@ -155,16 +155,16 @@
 }
 
 .telemetry-card {
-    width: 326px;
+    width: 344px;
 }
 
 .section-header {
-    font-size: 10px;
+    font-size: 11px;
     -unity-font-style: bold;
     color: #20D4F2;
     letter-spacing: 0.85px;
     margin-top: 6px;
-    margin-bottom: 3px;
+    margin-bottom: 4px;
     border-bottom-width: 1px;
     border-bottom-color: rgba(32, 212, 242, 0.22);
     padding-bottom: 2px;
@@ -185,12 +185,12 @@
 }
 
 .slider-name {
-    font-size: 11px;
+    font-size: 12px;
     color: #C7DCEB;
 }
 
 .slider-val {
-    font-size: 11px;
+    font-size: 12px;
     -unity-font-style: bold;
     color: #6CE9FF;
 }
@@ -229,12 +229,12 @@
     border-color: rgba(32, 212, 242, 0.35);
     border-radius: 5px;
     color: #DDF2FA;
-    font-size: 10px;
+    font-size: 11px;
     -unity-font-style: bold;
-    padding-left: 7px;
-    padding-right: 7px;
-    padding-top: 3px;
-    padding-bottom: 3px;
+    padding-left: 8px;
+    padding-right: 8px;
+    padding-top: 4px;
+    padding-bottom: 4px;
     margin-right: 4px;
     margin-bottom: 4px;
     transition-property: background-color, border-color;
@@ -265,12 +265,12 @@
 }
 
 .telem-key {
-    font-size: 10px;
+    font-size: 11px;
     color: #9BBAD0;
 }
 
 .telem-val {
-    font-size: 10px;
+    font-size: 11px;
     -unity-font-style: bold;
     color: #E8F8FF;
 }
@@ -359,6 +359,71 @@
     background-color: rgba(165, 28, 36, 0.85);
     border-color: #FF5C6C;
     color: #FFFFFF;
+}
+
+.vjoy-row {
+    flex-direction: row;
+    justify-content: space-between;
+    margin-top: 4px;
+    margin-bottom: 6px;
+}
+
+.vjoy-col {
+    align-items: center;
+    width: 48%;
+}
+
+.vjoy-pad {
+    width: 122px;
+    height: 122px;
+    border-radius: 61px;
+    background-color: rgba(6, 20, 34, 0.92);
+    border-width: 1.5px;
+    border-color: rgba(32, 212, 242, 0.45);
+    justify-content: center;
+    align-items: center;
+}
+
+.vjoy-cross-h {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    height: 1px;
+    background-color: rgba(32, 212, 242, 0.22);
+}
+
+.vjoy-cross-v {
+    position: absolute;
+    top: 10px;
+    bottom: 10px;
+    width: 1px;
+    background-color: rgba(32, 212, 242, 0.22);
+}
+
+.vjoy-thumb {
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    background-color: rgba(32, 212, 242, 0.78);
+    border-width: 2px;
+    border-color: #FFFFFF;
+}
+
+.vjoy-cap {
+    font-size: 10px;
+    -unity-font-style: bold;
+    color: #8CDDF5;
+    margin-top: 3px;
+}
+
+.sonar-scope {
+    height: 210px;
+    background-color: rgba(3, 14, 22, 0.95);
+    border-width: 1px;
+    border-color: rgba(24, 210, 158, 0.45);
+    border-radius: 6px;
+    margin-top: 4px;
+    margin-bottom: 5px;
 }
 
 .hidden {

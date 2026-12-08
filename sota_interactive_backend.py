@@ -781,7 +781,8 @@ class AUVSimulationBackend:
         if self.guidance_mode == "velocity":
             self.envelope_exceeded = bool(alloc["saturation"] >= 0.99 and np.linalg.norm(self.target_vel_body - nu[0:3]) > 0.4)
         else:
-            self.envelope_exceeded = bool(alloc["saturation"] >= 0.99 and np.linalg.norm(err_pos) > 1.2)
+            transient_turn = in_transit and dist_xy > 1.2 and abs(self.injected_cx) < 300.0 and np.linalg.norm(self.current_vel_ned[0:2]) < 1.2
+            self.envelope_exceeded = bool(alloc["saturation"] >= 0.99 and np.linalg.norm(err_pos) > 1.2 and not transient_turn)
         return self.last_tau_cmd
 
     def _update_ndo(self, x_clean: np.ndarray, tau_cmd: np.ndarray, rho: float, viscosity: float) -> None:

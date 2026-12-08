@@ -4,7 +4,7 @@
         <!-- HEADER: Title, Connection, Envelope, Rate, Action Bar -->
         <ui:VisualElement name="top-bar" class="top-bar" picking-mode="Position">
             <ui:VisualElement class="top-left" picking-mode="Ignore">
-                <ui:Label text="MARINE DIGITAL TWIN V3.5" class="app-title" />
+                <ui:Label text="MARINE DIGITAL TWIN V3.9" class="app-title" />
                 <ui:Label name="lbl-status" text="WAITING (UDP 5006)" class="status-pill" />
                 <ui:Label name="lbl-envelope" text="NOMINAL" class="status-pill status-pill--connected" style="margin-left: 6px;" />
                 <ui:Label name="lbl-rate" text="-- Hz | -- ms" class="status-pill status-pill--muted" style="margin-left: 6px;" />
@@ -13,9 +13,10 @@
                 <ui:Button name="btn-pause" text="PAUSE" tooltip="Pause or resume backend 6-DOF integration" class="hud-btn" />
                 <ui:Button name="btn-mode-fossen" text="FOSSEN" tooltip="Fossen 6-DOF DO-MPC + NDO controller" class="hud-btn hud-btn--active" />
                 <ui:Button name="btn-mode-pinn" text="PINN ONNX" tooltip="ONNX PINN inertial/coriolis/damping model" class="hud-btn" />
-                <ui:Button name="btn-toggle-sidefans" text="4 FANS: ON" tooltip="Toggle 4 side-integrated ducted thrusters" class="hud-btn hud-btn--active" />
+                <ui:Button name="btn-toggle-sidefans" text="THRUST: ON" tooltip="Toggle auxiliary ducted thrusters" class="hud-btn hud-btn--active" />
                 <ui:Button name="btn-record" text="REC" tooltip="Record live telemetry timeline (up to 60s)" class="hud-btn" />
                 <ui:Button name="btn-replay" text="REPLAY" tooltip="Replay recorded telemetry sequence" class="hud-btn" />
+                <ui:Button name="btn-ui-mode" text="MODE: ENG" tooltip="Toggle Engineering diagnostics vs Showcase clean view" class="hud-btn hud-btn--active" />
                 <ui:Button name="btn-pres-mode" text="F1: PRES" tooltip="Toggle Presentation / Engineering overlay mode (F1)" class="hud-btn" />
                 <ui:Button name="btn-reset" text="RESET" tooltip="Reset vehicle, trajectory dots, and integrator" class="hud-btn hud-btn--warn" />
                 <ui:Button name="btn-toggle-drawer" text="HIDE" tooltip="Collapse or expand left drawer" class="hud-btn" />
@@ -41,6 +42,22 @@
                             <ui:Button name="btn-guid-vel" text="VEL (UVW)" class="hud-btn" />
                             <ui:Button name="btn-guid-att" text="ORIENT (RPY)" class="hud-btn" />
                             <ui:Button name="btn-guid-man" text="MANUAL 6DOF" class="hud-btn" />
+                        </ui:VisualElement>
+
+                        <ui:Label text="ILOS PATH &amp; PROPULSION SUITE" class="section-header" />
+                        <ui:VisualElement class="btn-row">
+                            <ui:Button name="btn-path-wp" text="WAYPOINT" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-path-patrol" text="PATROL LOOP" class="hud-btn" />
+                            <ui:Button name="btn-path-survey" text="SURVEY GRID" class="hud-btn" />
+                            <ui:Button name="btn-act-cfg" text="CFG: 8-FAN" class="hud-btn hud-btn--active" />
+                        </ui:VisualElement>
+
+                        <ui:Label text="LOGICAL RESETS" class="section-header" />
+                        <ui:VisualElement class="btn-row">
+                            <ui:Button name="btn-rst-pose" text="RST POSE" class="hud-btn" />
+                            <ui:Button name="btn-rst-surface" text="SURFACE 0m" class="hud-btn" />
+                            <ui:Button name="btn-rst-att" text="LEVEL RPY" class="hud-btn" />
+                            <ui:Button name="btn-rst-stop" text="ALL NEUTRAL" class="hud-btn hud-btn--warn" />
                         </ui:VisualElement>
 
                         <!-- POSITION TARGET (SLIDER + DIRECT NUMERIC INPUT) -->
@@ -125,12 +142,30 @@
                             </ui:VisualElement>
                         </ui:VisualElement>
 
-                        <!-- MANUAL 6-AXIS THRUST & KEYBOARD / GAMEPAD STATUS -->
+                        <!-- MANUAL 6-AXIS THRUST & KEYBOARD / GAMEPAD / DUAL VIRTUAL JOYSTICKS -->
                         <ui:VisualElement name="pane-manual-sliders" class="hidden">
                             <ui:VisualElement class="info-box">
-                                <ui:Label name="lbl-input-device" text="Keyboard + HUD (Gamepad Ready)" class="info-box__title" />
+                                <ui:Label name="lbl-input-device" text="Keyboard + HUD + Dual Virtual Joysticks" class="info-box__title" />
                                 <ui:Label text="KB: W/S Surge | Q/E Sway | A/D Yaw | Space/Ctrl Heave | I/K Pitch | J/L Roll" class="info-box__body" />
                                 <ui:Label text="PAD: L-Stick Surge/Sway | R-Stick Yaw/Pitch | LT/RT Heave | LB/RB Roll" class="info-box__body" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="vjoy-row">
+                                <ui:VisualElement class="vjoy-col">
+                                    <ui:VisualElement name="vjoy-left-pad" class="vjoy-pad">
+                                        <ui:VisualElement class="vjoy-cross-h" picking-mode="Ignore" />
+                                        <ui:VisualElement class="vjoy-cross-v" picking-mode="Ignore" />
+                                        <ui:VisualElement name="vjoy-left-thumb" class="vjoy-thumb" picking-mode="Ignore" />
+                                    </ui:VisualElement>
+                                    <ui:Label text="L-STICK: SURGE / SWAY" class="vjoy-cap" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="vjoy-col">
+                                    <ui:VisualElement name="vjoy-right-pad" class="vjoy-pad">
+                                        <ui:VisualElement class="vjoy-cross-h" picking-mode="Ignore" />
+                                        <ui:VisualElement class="vjoy-cross-v" picking-mode="Ignore" />
+                                        <ui:VisualElement name="vjoy-right-thumb" class="vjoy-thumb" picking-mode="Ignore" />
+                                    </ui:VisualElement>
+                                    <ui:Label text="R-STICK: YAW / HEAVE" class="vjoy-cap" />
+                                </ui:VisualElement>
                             </ui:VisualElement>
                             <ui:VisualElement class="btn-row">
                                 <ui:Button name="btn-man-fwd" text="SURGE+" class="hud-btn" />
@@ -258,7 +293,11 @@
 
                     <!-- TAB 3: ACOUSTICS & DRFM -->
                     <ui:VisualElement name="tab-pane-acoustics" class="tab-pane hidden">
-                        <ui:Label text="DRFM ACOUSTIC DECOY" class="section-header section-header--first" />
+                        <ui:Label text="ACTIVE ACOUSTIC SONAR &amp; DRFM" class="section-header section-header--first" />
+                        <ui:VisualElement name="sonar-scope" class="sonar-scope" />
+                        <ui:VisualElement class="info-box">
+                            <ui:Label name="val-sonar-telem" text="Ping: 25.0 kHz | Echo Delay: 0.0 ms | Doppler: 0 Hz" class="info-box__body" />
+                        </ui:VisualElement>
                         <ui:VisualElement class="slider-row">
                             <ui:VisualElement class="slider-header">
                                 <ui:Label text="Sonar Ping Freq [12..38]" class="slider-name" />
@@ -321,16 +360,19 @@
                             <ui:Label name="lbl-zone-desc" text="Select a vehicle zone to inspect CAD hardware." class="info-box__body" />
                         </ui:VisualElement>
 
-                        <ui:Label text="TRAIL, OVERLAYS &amp; QUALITY" class="section-header" />
+                        <ui:Label text="TRAIL, LIGHTING, GHOST COMPARE &amp; QUALITY" class="section-header" />
                         <ui:VisualElement class="btn-row">
                             <ui:Button name="btn-trail-style" text="TRAIL: ENG" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-clear-trail" text="CLR TRAIL" class="hud-btn" />
                             <ui:Button name="btn-toggle-bubbles" text="BUBBLES: ON" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-toggle-vectors" text="VECTORS: ON" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-toggle-variant" text="HULL: CUTAWAY" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-light-bow" text="BOW SPOT: ON" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-light-int" text="INTERIOR: ON" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-light-under" text="UNDERSIDE: ON" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-toggle-dvl" text="DVL: ON" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-toggle-ukf" text="UKF: ON" class="hud-btn hud-btn--active" />
-                            <ui:Button name="btn-toggle-raw" text="SMOOTH" class="hud-btn" />
+                            <ui:Button name="btn-toggle-raw" text="RAW POSE" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-quality-tier" text="QUAL: LOW" class="hud-btn hud-btn--active" />
                         </ui:VisualElement>
                         <ui:VisualElement class="slider-row">

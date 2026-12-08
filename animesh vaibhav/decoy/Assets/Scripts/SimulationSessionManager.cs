@@ -205,27 +205,49 @@ public class SimulationSessionManager : MonoBehaviour
         if (sceneName == "CoastalShowcase")
         {
             if (cam != null) cam.backgroundColor = new Color(0.06f, 0.42f, 0.56f);
-            telemetryClient.SyncDepthForSceneSwitch(4.5f, 1.5f, 10.5f);
+            telemetryClient.SetSceneBoundaries(11f, false);
+            telemetryClient.SyncDepthForSceneSwitch(4.5f, 0.16f, 10.5f);
+            if (visualRig != null) visualRig.SetInspectionIsolation(false);
             InspectZone(-1);
         }
         else if (sceneName == "DeepUnderwater")
         {
             if (cam != null) cam.backgroundColor = new Color(0.008f, 0.045f, 0.095f);
-            telemetryClient.SyncDepthForSceneSwitch(68f, 20f, 112f);
+            telemetryClient.SetSceneBoundaries(120f, false);
+            telemetryClient.SyncDepthForSceneSwitch(68f, 0.16f, 118f);
+            if (visualRig != null) visualRig.SetInspectionIsolation(false);
             InspectZone(-1);
         }
         else if (sceneName == "EngineeringInspection")
         {
             if (cam != null) cam.backgroundColor = new Color(0.07f, 0.11f, 0.16f);
-            telemetryClient.SyncDepthForSceneSwitch(2.2f, 1.5f, 6.0f);
-            if (visualRig != null) visualRig.SetVariant(AUVVisualRig.VisualVariant.EnhancedRestored);
+            telemetryClient.SetSceneBoundaries(4f, true);
+            telemetryClient.SyncDepthForSceneSwitch(2.2f, 0.5f, 3.8f);
+            if (visualRig != null)
+            {
+                visualRig.SetVariant(AUVVisualRig.VisualVariant.EnhancedRestored);
+                visualRig.SetInspectionIsolation(true);
+            }
             InspectZone(3);
         }
         else // SampleScene (Open Ocean)
         {
             if (cam != null) cam.backgroundColor = new Color(0.02f, 0.14f, 0.25f);
-            telemetryClient.SyncDepthForSceneSwitch(50f, 2f, 70f);
+            telemetryClient.SetSceneBoundaries(75f, false);
+            telemetryClient.SyncDepthForSceneSwitch(50f, 0.16f, 74.5f);
+            if (visualRig != null) visualRig.SetInspectionIsolation(false);
             InspectZone(-1);
+        }
+
+        // Ensure physical collider exists on loaded seabed / deck plane so meshes maintain solid ground contract
+        string[] groundNames = { "Plane", "Seabed", "SandySeabed", "Coastal_Sandy_Seabed", "Deep_Abyssal_Seabed", "Inspection_Calibration_Deck" };
+        foreach (string gName in groundNames)
+        {
+            GameObject gObj = GameObject.Find(gName);
+            if (gObj != null && gObj.activeInHierarchy && gObj.GetComponent<Collider>() == null)
+            {
+                gObj.AddComponent<MeshCollider>();
+            }
         }
     }
 
