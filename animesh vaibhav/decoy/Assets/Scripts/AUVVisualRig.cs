@@ -90,18 +90,20 @@ public class AUVVisualRig : MonoBehaviour
         Transform legacySimple = transform.Find("AUV_Hull_Rig");
         if (legacySimple != null) SafeDestroy(legacySimple.gameObject);
 
-        // 2. Rebind if already built with V3.4 Vbs_Pressure_Vessel marker & valid assets
+        // 2. Rebind if already built with V3.5 symmetric (+-0.42m) 4-fan layout & valid assets
         Transform existingEnh = transform.Find("AUV_Enhanced_Overlay");
         if (existingEnh != null)
         {
             Transform shellChk = existingEnh.Find("Outer_Hull_Structure/Hull_Starboard_Shell");
             MeshFilter shellMf = shellChk != null ? shellChk.GetComponent<MeshFilter>() : null;
             MeshRenderer shellMr = shellChk != null ? shellChk.GetComponent<MeshRenderer>() : null;
+            Transform pfFan = existingEnh.Find("Side_Duct_Fans/Port_Fwd_Duct_Fan");
             bool validAssets = shellMf != null && shellMf.sharedMesh != null &&
-                               shellMr != null && shellMr.sharedMaterial != null;
+                               shellMr != null && shellMr.sharedMaterial != null &&
+                               pfFan != null && Mathf.Abs(pfFan.localPosition.z - 0.42f) < 0.02f;
             if (validAssets &&
                 existingEnh.Find("Zone2_VBS_Nav_Bay/Vbs_Pressure_Vessel") != null &&
-                existingEnh.Find("Side_Duct_Fans/Port_Fwd_Duct_Fan/Impeller") != null)
+                pfFan.Find("Impeller") != null)
             {
                 enhancedOverlayRoot = existingEnh.gameObject;
                 RebindExistingOverlay(existingEnh);
@@ -266,18 +268,18 @@ public class AUVVisualRig : MonoBehaviour
         spot.spotAngle = 46f;
         spot.intensity = 18f;
 
-        // Soft Port cutaway inspection fill light
+        // Soft Port cutaway inspection fill light (restrained intensity to avoid specular glare hotspot)
         GameObject fillLightGo = new GameObject("Cutaway_Fill_Light");
         fillLightGo.transform.SetParent(enhRoot.transform, false);
         fillLightGo.transform.localPosition = new Vector3(-0.95f, 0.25f, 0.0f);
         Light fill = fillLightGo.AddComponent<Light>();
         fill.type = LightType.Point;
-        fill.color = new Color(0.92f, 0.97f, 1.0f);
-        fill.range = 3.2f;
-        fill.intensity = 1.45f;
+        fill.color = new Color(0.94f, 0.97f, 1.0f);
+        fill.range = 2.3f;
+        fill.intensity = 0.62f;
 
         // =========================================================================
-        // ZONE 2 (z = +0.25 .. +0.72): VBS PRESSURE VESSEL, BLADDER, CNC IMU & DVL
+        // ZONE 2 (z = +0.28 .. +0.72): VBS PRESSURE VESSEL, BLADDER, CNC IMU & DVL
         // =========================================================================
         GameObject z2 = new GameObject("Zone2_VBS_Nav_Bay");
         z2.transform.SetParent(enhRoot.transform, false);
@@ -285,31 +287,32 @@ public class AUVVisualRig : MonoBehaviour
         GameObject vesselGo = CreateCustomMeshPart(
             "Vbs_Pressure_Vessel",
             z2.transform,
-            AUVMasterworkMeshes.BuildVbsPressureShell("Vbs_Pressure_Vessel", 0.215f, 0.095f, 0.095f, 28),
+            AUVMasterworkMeshes.BuildVbsPressureShell("Vbs_Pressure_Vessel", 0.188f, 0.078f, 0.082f, 28),
             matVesselSilver);
-        vesselGo.transform.localPosition = new Vector3(0f, 0.02f, 0.485f);
+        vesselGo.transform.localPosition = new Vector3(0.02f, 0.02f, 0.545f);
 
         // Central retention collar band around VBS tank
         GameObject vbsBand = CreateCustomMeshPart(
             "Vbs_Retention_Collar",
             z2.transform,
-            AUVMasterworkMeshes.BuildBulkheadRingMesh("Vbs_Retention_Collar", 0.214f, 0.232f, 0.085f, 28),
+            AUVMasterworkMeshes.BuildBulkheadRingMesh("Vbs_Retention_Collar", 0.187f, 0.204f, 0.072f, 28),
             matVbsBand);
-        vbsBand.transform.localPosition = new Vector3(0f, 0.02f, 0.485f);
+        vbsBand.transform.localPosition = new Vector3(0.02f, 0.02f, 0.545f);
 
         // Active expanding/contracting amber oil bladder inside VBS cutaway belly
+        Material matBladderMatte = MakeTransparentMat(litShader, new Color(0.92f, 0.64f, 0.16f, 0.86f), 0.05f, 0.48f);
         GameObject bladderGo = CreatePrimitivePart("Vbs_Active_Bladder", PrimitiveType.Sphere, z2.transform,
-            new Vector3(-0.02f, 0.02f, 0.485f), Vector3.zero, vbsBaseScale * 2f, matBladder);
+            new Vector3(-0.01f, 0.02f, 0.545f), Vector3.zero, vbsBaseScale * 1.85f, matBladderMatte);
         vbsBladder = bladderGo.transform;
         vbsBaseScale = vbsBladder.localScale;
 
-        // CNC Black IMU Box mounted directly on VBS saddle with micro-harness
+        // CNC Black IMU Box mounted cleanly on VBS saddle with brushed ID plate
         CreatePrimitivePart("FOG_IMU_Chassis", PrimitiveType.Cube, z2.transform,
-            new Vector3(-0.18f, 0.06f, 0.485f), Vector3.zero, new Vector3(0.065f, 0.11f, 0.12f), matSiliconIc);
+            new Vector3(-0.145f, 0.115f, 0.545f), Vector3.zero, new Vector3(0.062f, 0.095f, 0.11f), matSiliconIc);
         CreatePrimitivePart("FOG_IMU_Plate", PrimitiveType.Cube, z2.transform,
-            new Vector3(-0.216f, 0.06f, 0.485f), Vector3.zero, new Vector3(0.008f, 0.075f, 0.085f), matChrome);
+            new Vector3(-0.178f, 0.115f, 0.545f), Vector3.zero, new Vector3(0.008f, 0.068f, 0.078f), matChrome);
         CreatePrimitivePart("VBS_Hydraulic_Manifold", PrimitiveType.Cube, z2.transform,
-            new Vector3(-0.08f, -0.14f, 0.485f), Vector3.zero, new Vector3(0.10f, 0.06f, 0.12f), matDarkFrame);
+            new Vector3(-0.06f, -0.135f, 0.545f), Vector3.zero, new Vector3(0.09f, 0.055f, 0.11f), matDarkFrame);
 
         // Ventral 180-deg Brass Gimbaled DVL Pod & 4 Acoustic Beams
         GameObject dvlGo = new GameObject("DVL_4Beam_Emitter");
@@ -404,28 +407,29 @@ public class AUVVisualRig : MonoBehaviour
             new Vector3(-0.16f, -0.17f, 0.05f), new Vector3(90f, 0f, 0f), new Vector3(0.012f, 0.20f, 0.012f), matBatteryCell);
 
         // =========================================================================
-        // ZONE 4 (z = -0.58 .. -0.14): 4 FLUSH SIDE DUCTED FANS + ESC + BUS
+        // ZONE 4 (z = -0.58 .. -0.14): 4 SYMMETRIC SIDE DUCTED FANS (+-0.42m) + ESC
+        // Exact geometric alignment with Python B_SIDE_THRUSTERS (+0.42 m fwd / -0.42 m aft)
         // =========================================================================
         GameObject z4 = new GameObject("Zone4_ESC_Thruster_Bay");
         z4.transform.SetParent(enhRoot.transform, false);
         CreatePrimitivePart("ESC_Controller_Module", PrimitiveType.Cube, z4.transform,
-            new Vector3(-0.08f, 0.14f, -0.36f), Vector3.zero, new Vector3(0.11f, 0.065f, 0.22f), matSiliconIc);
+            new Vector3(-0.07f, 0.135f, -0.30f), Vector3.zero, new Vector3(0.105f, 0.060f, 0.20f), matSiliconIc);
         CreatePrimitivePart("ESC_Heatsink_Port", PrimitiveType.Cube, z4.transform,
-            new Vector3(-0.08f, 0.02f, -0.36f), Vector3.zero, new Vector3(0.12f, 0.08f, 0.28f), matDuctAlloy);
+            new Vector3(-0.07f, 0.025f, -0.30f), Vector3.zero, new Vector3(0.115f, 0.072f, 0.24f), matDuctAlloy);
 
         GameObject sideRoot = new GameObject("Side_Duct_Fans");
         sideRoot.transform.SetParent(enhRoot.transform, false);
         sideDuctFansRoot = sideRoot;
 
-        Mesh sideShroudMesh = AUVMasterworkMeshes.BuildAirfoilShroudMesh("Side_Duct_Cowling", 0.066f, 0.095f, 0.10f, 24, 0.016f);
+        Mesh sideShroudMesh = AUVMasterworkMeshes.BuildAirfoilShroudMesh("Side_Duct_Cowling", 0.066f, 0.095f, 0.105f, 24, 0.022f);
         Mesh sideBladeMesh = AUVMasterworkMeshes.BuildSkewedPropellerBlade("Side_Fan_Blade", 0.014f, 0.062f, 0.026f, 0.005f, 38f, 20f, 16f, 4, 6);
 
         string[] fanNames = { "Port_Fwd_Duct_Fan", "Port_Aft_Duct_Fan", "Stbd_Fwd_Duct_Fan", "Stbd_Aft_Duct_Fan" };
         Vector3[] fanPositions = {
-            new Vector3(-0.295f, 0f, -0.22f),
-            new Vector3(-0.295f, 0f, -0.49f),
-            new Vector3( 0.295f, 0f, -0.22f),
-            new Vector3( 0.295f, 0f, -0.49f)
+            new Vector3(-0.305f, 0f,  0.42f),
+            new Vector3(-0.305f, 0f, -0.42f),
+            new Vector3( 0.305f, 0f,  0.42f),
+            new Vector3( 0.305f, 0f, -0.42f)
         };
         float[] fanRotY = { -90f, -90f, 90f, 90f };
 
@@ -490,13 +494,16 @@ public class AUVVisualRig : MonoBehaviour
             AUVMasterworkMeshes.BuildAirfoilShroudMesh("Kort_Nozzle_Shroud", 0.205f, 0.244f, 0.18f, 36, 0.01f),
             matTitanium);
 
+        // Tapered hydrofoil stator guide vanes inside rear Kort nozzle
+        Mesh vaneMesh = AUVMasterworkMeshes.BuildSweptNacaFin("Aft_Guide_Vane", 0.068f, 0.060f, 0.172f, 0.012f, 0.0f);
         for (int v = 0; v < 4; v++)
         {
-            CreatePrimitivePart($"Guide_Vane_{v + 1}", PrimitiveType.Cube, aftAssembly.transform,
-                Quaternion.Euler(0f, 0f, v * 90f) * new Vector3(0f, 0.125f, 0.048f),
-                new Vector3(0f, 0f, v * 90f),
-                new Vector3(0.010f, 0.17f, 0.065f),
-                matTitanium);
+            GameObject vanePivot = new GameObject($"Guide_Vane_{v + 1}");
+            vanePivot.transform.SetParent(aftAssembly.transform, false);
+            vanePivot.transform.localPosition = new Vector3(0f, 0f, 0.045f);
+            vanePivot.transform.localRotation = Quaternion.Euler(0f, 0f, v * 90f);
+            GameObject vaneBlade = CreateCustomMeshPart("Vane_Foil", vanePivot.transform, vaneMesh, matTitanium);
+            vaneBlade.transform.localPosition = new Vector3(0f, 0.032f, 0f);
         }
 
         GameObject propGo = new GameObject("Main_Propeller");

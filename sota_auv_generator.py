@@ -38,14 +38,44 @@ N_r_dot = -6.50           # Yaw added inertia (kg*m^2)
 D_LIN = np.array([12.0, 35.0, 35.0, 0.40, 4.50, 4.50])
 D_QUAD = np.array([28.0, 130.0, 130.0, 1.20, 18.0, 18.0])
 
-# Actuator Limits
-MAX_AFT_RPM = 2200.0      # Main aft brushless DC motor
-MAX_LAT_THRUST = 75.0     # Flush-mounted tunnel thrusters (N)
-SIDE_FAN_MAX_THRUST = 140.0  # Optional port/starboard side-integrated ducted fans (N)
+# Actuator Limits & Exact 5-Thruster Geometry (Matches Unity AUVVisualRig)
+MAX_AFT_RPM = 2200.0          # Main aft brushless DC motor
+MAX_LAT_THRUST = 75.0         # Flush-mounted tunnel thruster (N)
+SIDE_FAN_CANT_DEG = 0.0       # Flush horizontal equatorial side ducted fans (zero roll-sway coupling)
+SIDE_FAN_PER_UNIT_MAX = 35.0  # 35 N per ducted fan x 4 = 140 N lateral sway total
+SIDE_FAN_MAX_THRUST = 140.0
 SIDE_FAN_MAX_RPM = 1800.0
-VBS_MAX_DELTA_VOL = 0.005 # Variable Buoyancy maximum bladder displacement (m^3)
-VBS_PUMP_RATE = 0.0005    # Bladder fill/drain speed (m^3/s)
+VBS_MAX_DELTA_VOL = 0.005     # Variable Buoyancy maximum bladder displacement (m^3)
+VBS_PUMP_RATE = 0.0005        # Bladder fill/drain speed (m^3/s)
 MAX_FIN_ANGLE = np.radians(25.0)  # X-stern control surface deflection limit
+
+R_CG_BODY = np.array([0.0, 0.0, Z_G], dtype=np.float64)
+SIDE_FAN_X_FWD = 0.42         # Symmetric Fore Port/Stbd mount ahead of CG
+SIDE_FAN_X_AFT = -0.42        # Symmetric Aft Port/Stbd mount aft of CG
+SIDE_FAN_POSITIONS = np.array([
+    [SIDE_FAN_X_FWD, -0.305, 0.0],  # T1: Port Fwd
+    [SIDE_FAN_X_AFT, -0.305, 0.0],  # T2: Port Aft
+    [SIDE_FAN_X_FWD,  0.305, 0.0],  # T3: Stbd Fwd
+    [SIDE_FAN_X_AFT,  0.305, 0.0],  # T4: Stbd Aft
+], dtype=np.float64)
+SIDE_FAN_DIRS = np.array([
+    [0.0, 1.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 1.0, 0.0],
+], dtype=np.float64)
+
+
+def build_side_thruster_matrix() -> np.ndarray:
+    """Build exact 6x4 effectiveness matrix B_side = [d_i; (p_i - r_CG) x d_i]."""
+    b_side = np.zeros((6, 4), dtype=np.float64)
+    for idx in range(4):
+        b_side[0:3, idx] = SIDE_FAN_DIRS[idx]
+        b_side[3:6, idx] = np.cross(SIDE_FAN_POSITIONS[idx] - R_CG_BODY, SIDE_FAN_DIRS[idx])
+    return b_side
+
+
+B_SIDE_THRUSTERS = build_side_thruster_matrix()
 
 REF_RHO = 1025.0          # Reference seawater density (kg/m^3)
 REF_TEMP_C = 15.0         # Reference water temperature (deg C)
@@ -344,7 +374,7 @@ def allocate_actuators(
     aft_rpm = estimate_aft_rpm_from_surge(float(tau_des[0]), u_rel)
     max_surge_n = 1.65e-4 * (MAX_AFT_RPM ** 2)
 
-    # 2. Lateral allocation (tunnel thruster + optional side duct fans)
+    # 2. Lateral tunnel thruster + 4x Canted Side Ducted Fans via exact B_side matrix
     tunnel_decay = float(np.exp(-1.4 * abs(u_rel)))
     side_decay = float(np.exp(-0.4 * abs(u_rel)))
     max_tunnel_eff = MAX_LAT_THRUST * tunnel_decay
@@ -355,12 +385,6 @@ def allocate_actuators(
     lat_cmd = float(np.clip(req_sway / max(tunnel_decay, 0.1), -MAX_LAT_THRUST, MAX_LAT_THRUST))
     tunnel_delivered = lat_cmd * tunnel_decay
     rem_sway = req_sway - tunnel_delivered
-    if enable_side_fans:
-        side_fan_cmd = float(np.clip(rem_sway / max(side_decay, 0.2), -SIDE_FAN_MAX_THRUST, SIDE_FAN_MAX_THRUST))
-        side_fan_rpm = (side_fan_cmd / SIDE_FAN_MAX_THRUST) * SIDE_FAN_MAX_RPM
-    else:
-        side_fan_cmd = 0.0
-        side_fan_rpm = 0.0
 
     # 3. X-Stern Fin allocation (exact orthogonal Hadamard inverse)
     speed_sq = max(float(np.sum(nu_r[0:3] ** 2)), 0.05)
@@ -381,25 +405,42 @@ def allocate_actuators(
     fins = np.clip(fins_raw, -MAX_FIN_ANGLE, MAX_FIN_ANGLE)
 
     control = np.array([aft_rpm, lat_cmd, fins[0], fins[1], fins[2], fins[3]], dtype=np.float64)
-    tau_actual = compute_actuator_forces(nu_r, control, rho, side_fan_thrust=side_fan_cmd)
+    tau_base = compute_actuator_forces(nu_r, control, rho, side_fan_thrust=0.0)
 
-    # Supplement low-speed yaw/heave maneuvering using differential 4-side-ducted-fan thrust
-    # Forward station at +0.55m, Aft station at -0.55m -> differential couple produces pure yaw
-    low_speed_yaw = float(np.clip(tau_des[5] - tau_actual[5], -38.5 if enable_side_fans else -12.0, 38.5 if enable_side_fans else 12.0))
-    tau_actual[5] += low_speed_yaw
+    # 4. Exact [Y, N] Fore/Aft Side Fan Allocation on B_side (+0.42 m fore, -0.42 m aft)
+    # Sway gets primary lateral capacity (keeping station against cross-currents), remaining headroom
+    # provides pure Yaw couple, and the stern vectorable Kort nozzle + X-fins handle residual Yaw/Heave.
+    low_speed_yaw_req = float(np.clip(tau_des[5] - tau_base[5], -38.5 if enable_side_fans else -12.0, 38.5 if enable_side_fans else 12.0))
+    if enable_side_fans:
+        inv_decay = 1.0 / max(side_decay, 0.2)
+        tot_y_cmd = rem_sway * inv_decay
+        tot_n_cmd = low_speed_yaw_req * inv_decay
+        lever_span = SIDE_FAN_X_FWD - SIDE_FAN_X_AFT
+        pair_cap = 2.0 * SIDE_FAN_PER_UNIT_MAX
+        f_sway_common = float(np.clip(0.5 * tot_y_cmd, -pair_cap, pair_cap))
+        yaw_headroom = pair_cap - abs(f_sway_common)
+        f_yaw_diff = float(np.clip(tot_n_cmd / lever_span, -yaw_headroom, yaw_headroom))
+        f_fwd_pair = f_sway_common + f_yaw_diff
+        f_aft_pair = f_sway_common - f_yaw_diff
+        f_side_cmd = np.array([0.5 * f_fwd_pair, 0.5 * f_aft_pair, 0.5 * f_fwd_pair, 0.5 * f_aft_pair], dtype=np.float64)
+        tau_side = B_SIDE_THRUSTERS @ (f_side_cmd * side_decay)
+        # Residual yaw not met by saturated side fans is handled by vectorable aft Kort nozzle
+        yaw_deficit = low_speed_yaw_req - float(tau_side[5])
+        tau_nozzle_yaw = float(np.clip(yaw_deficit, -38.5, 38.5))
+        side_fan_rpms = (f_side_cmd / SIDE_FAN_PER_UNIT_MAX) * SIDE_FAN_MAX_RPM
+        side_fan_cmd = float(np.sum(f_side_cmd))
+        side_fan_rpm = float(np.mean(side_fan_rpms))
+    else:
+        tau_side = np.zeros(6, dtype=np.float64)
+        tau_nozzle_yaw = low_speed_yaw_req
+        side_fan_rpms = np.zeros(4, dtype=np.float64)
+        side_fan_cmd = 0.0
+        side_fan_rpm = 0.0
+
+    tau_actual = tau_base + tau_side
+    tau_actual[5] += tau_nozzle_yaw
     max_heave_assist = 65.0 if enable_side_fans else 35.0
     tau_actual[2] += float(np.clip(tau_des[2], -max_heave_assist, max_heave_assist))
-
-    if enable_side_fans:
-        half_sway = 0.5 * side_fan_cmd
-        half_yaw_force = 0.5 * (low_speed_yaw / 0.55)
-        f_fwd = float(np.clip(half_sway + half_yaw_force, -0.5 * SIDE_FAN_MAX_THRUST, 0.5 * SIDE_FAN_MAX_THRUST))
-        f_aft = float(np.clip(half_sway - half_yaw_force, -0.5 * SIDE_FAN_MAX_THRUST, 0.5 * SIDE_FAN_MAX_THRUST))
-        rpm_fwd = (f_fwd / (0.5 * SIDE_FAN_MAX_THRUST)) * SIDE_FAN_MAX_RPM
-        rpm_aft = (f_aft / (0.5 * SIDE_FAN_MAX_THRUST)) * SIDE_FAN_MAX_RPM
-        side_fan_rpms = np.array([rpm_fwd, rpm_aft, rpm_fwd, rpm_aft], dtype=np.float64)
-    else:
-        side_fan_rpms = np.zeros(4, dtype=np.float64)
 
     sat_surge = abs(float(tau_des[0])) / max_surge_n
     sat_sway = abs(req_sway) / max_lat_eff
