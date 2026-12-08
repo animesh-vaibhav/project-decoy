@@ -524,6 +524,7 @@ class AUVSimulationBackend:
         c_ps, s_ps = np.cos(eta[5]), np.sin(eta[5])
         err_pos = self.target_state[0:3] - eta[0:3]
         dist_xy = float(np.hypot(err_pos[0], err_pos[1]))
+        in_transit = False
 
         if self.guidance_mode == "velocity":
             self.weathervaning_active = False
