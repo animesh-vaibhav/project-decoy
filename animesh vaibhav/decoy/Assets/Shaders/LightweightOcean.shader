@@ -41,6 +41,7 @@ Shader "Custom/LightweightOcean"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -196,6 +197,18 @@ Shader "Custom/LightweightOcean"
                 }
 
                 waterCol += (half3)mainLight.color * (half)(ndotl * 0.12);
+                #if defined(_ADDITIONAL_LIGHTS)
+                uint addCount = GetAdditionalLightsCount();
+                for (uint li = 0u; li < addCount; li++)
+                {
+                    Light addL = GetAdditionalLight(li, IN.positionWS);
+                    float distSq = dot(addL.direction, addL.direction);
+                    float diffA = saturate(abs(dot(N, addL.direction)) * 0.65 + 0.35);
+                    float3 H_a = SafeNormalize(addL.direction + V);
+                    float specA = pow(saturate(dot(N, H_a)), 48.0) * 0.55;
+                    waterCol += (half3)(addL.color * (addL.distanceAttenuation * (diffA * 0.85 + specA)));
+                }
+                #endif
                 float crestFoam = smoothstep(0.80, 1.06, IN.crestFactor) * saturate(_WaveHeight * 0.55);
                 float shoreFoam = exp(-max(0.0, columnDepth - 0.15) * 1.8) * 0.65;
                 float foamMask = saturate(crestFoam + shoreFoam);

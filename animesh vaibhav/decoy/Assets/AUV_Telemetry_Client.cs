@@ -59,6 +59,8 @@ public class AUV_Telemetry_Client : MonoBehaviour
         public string actuatorConfig;
         public float seabedDepthM;
         public bool inspectionMode;
+        public bool verticalSonarMode;
+        public bool waypointClampedSafe;
         public bool seabedContact;
         public bool surfaceContact;
         public Vector4 vertFanRpms;
@@ -88,7 +90,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
     public AUVVisualRig visualRig;
 
     [Header("Visualization")]
-    public bool useRawPose = true;
+    public bool useRawPose = false;
     public bool showUkfMarker = true;
     public TrailStyle trailStyle = TrailStyle.Engineering;
     [Range(12, 84)]
@@ -98,9 +100,12 @@ public class AUV_Telemetry_Client : MonoBehaviour
     // Guidance, Environment, Wave & Propulsion command state (NED coordinates)
     private string guidanceMode = "position"; // "position", "velocity", "attitude", or "manual"
     private string pathMode = "waypoint";     // "waypoint", "patrol", or "survey"
-    private string actuatorConfig = "8fan";   // "8fan" (4H + 4V full-rank) or "4fan"
+    private string actuatorConfig = "8fan";   // "8fan" (4x90-deg x 2 full-rank) or "4fan"
+    private string terrainMode = "flat";      // "flat", "sloping", "uneven"
     private float seabedDepthM = 75f;
     private bool inspectionMode = false;
+    private bool verticalSonarMode = false;
+    public bool VerticalSonarMode => verticalSonarMode;
     private float targetX = 0f;
     private float targetY = 0f;
     private float targetDepthZ = 50f;
@@ -160,6 +165,9 @@ public class AUV_Telemetry_Client : MonoBehaviour
     private readonly object telemetryLock = new object();
     private Vector3 physicalPosition = new Vector3(0f, -50f, 0f);
     private Quaternion physicalRotation = Quaternion.identity;
+    private Vector3 prevPhysicalPosition = new Vector3(0f, -50f, 0f);
+    private Quaternion prevPhysicalRotation = Quaternion.identity;
+    private long prevPacketUtcTicks = 0;
     private Vector3 ukfUnityPosition = new Vector3(0f, -50f, 0f);
 
     private Vector3 rawNedPosition = new Vector3(0f, 0f, 50f);
@@ -490,6 +498,24 @@ public class AUV_Telemetry_Client : MonoBehaviour
         }
     }
 
+    public void SetVerticalSonarMode(bool enabled)
+    {
+        if (verticalSonarMode != enabled)
+        {
+            verticalSonarMode = enabled;
+            commandDirty = true;
+        }
+    }
+
+    public void SetTerrainMode(string mode)
+    {
+        if ((mode == "flat" || mode == "sloping" || mode == "uneven") && terrainMode != mode)
+        {
+            terrainMode = mode;
+            commandDirty = true;
+        }
+    }
+
     public void SetSceneBoundaries(float seabedDepthMeters, bool isInspection)
     {
         seabedDepthM = Mathf.Clamp(seabedDepthMeters, 2.5f, 250f);
@@ -527,8 +553,8 @@ public class AUV_Telemetry_Client : MonoBehaviour
 
     public void SetAttitudeTarget(float rollDeg, float pitchDeg, float yawDeg)
     {
-        float r = Mathf.Clamp(rollDeg, -45f, 45f);
-        float p = Mathf.Clamp(pitchDeg, -45f, 45f);
+        float r = Mathf.Clamp(rollDeg, -85f, 85f);
+        float p = Mathf.Clamp(pitchDeg, -90f, 90f);
         float y = Mathf.Repeat(yawDeg + 180f, 360f) - 180f;
         if (Mathf.Abs(targetRollDeg - r) > 1e-4f || Mathf.Abs(targetPitchDeg - p) > 1e-4f || Mathf.Abs(targetYawDeg - y) > 1e-4f)
         {
@@ -734,6 +760,8 @@ public class AUV_Telemetry_Client : MonoBehaviour
                 actuatorConfig = (rawEnvelopeFlags & 128) != 0 ? "8fan" : actuatorConfig,
                 seabedDepthM = seabedDepthM,
                 inspectionMode = inspectionMode || ((rawEnvelopeFlags & 64) != 0),
+                verticalSonarMode = verticalSonarMode || ((rawEnvelopeFlags & 2048) != 0),
+                waypointClampedSafe = (rawEnvelopeFlags & 4096) != 0,
                 seabedContact = (rawEnvelopeFlags & 16) != 0,
                 surfaceContact = (rawEnvelopeFlags & 32) != 0,
                 desiredHeadingDeg = rawDesiredHeadingDeg,
@@ -797,10 +825,17 @@ public class AUV_Telemetry_Client : MonoBehaviour
         }
         else
         {
+            Vector3 pPrev;
+            Quaternion rPrev;
+            long tCurrTicks, tPrevTicks;
             lock (telemetryLock)
             {
                 targetPos = physicalPosition;
                 targetRot = physicalRotation;
+                pPrev = prevPhysicalPosition;
+                rPrev = prevPhysicalRotation;
+                tCurrTicks = lastPacketUtcTicks;
+                tPrevTicks = prevPacketUtcTicks;
                 ukfPos = ukfUnityPosition;
                 rpmSnapshot = rawAftRpm;
                 sideRpmsSnapshot = rawSideFanRpms;
@@ -828,25 +863,55 @@ public class AUV_Telemetry_Client : MonoBehaviour
                     });
                 }
             }
+
+            if (clearTrailOnNextFrame)
+            {
+                transform.position = targetPos;
+                transform.rotation = targetRot;
+                positionVelocity = Vector3.zero;
+                ClearBreadcrumbs();
+                clearTrailOnNextFrame = false;
+            }
+            else if (useRawPose)
+            {
+                transform.position = targetPos;
+                transform.rotation = targetRot;
+            }
+            else
+            {
+                // Timestamp-aware 20Hz->60Hz interval progression eliminates discrete stepping while preserving raw dynamics
+                if (tCurrTicks > tPrevTicks && tPrevTicks > 0)
+                {
+                    float pktInterval = Mathf.Clamp((float)(tCurrTicks - tPrevTicks) / TimeSpan.TicksPerSecond, 0.02f, 0.12f);
+                    float elapsed = (float)(DateTime.UtcNow.Ticks - tCurrTicks) / TimeSpan.TicksPerSecond;
+                    float alpha = Mathf.Clamp01(elapsed / pktInterval);
+                    Vector3 interpPos = Vector3.Lerp(pPrev, targetPos, alpha);
+                    Quaternion interpRot = Quaternion.Slerp(rPrev, targetRot, alpha);
+                    transform.position = Vector3.Lerp(transform.position, interpPos, 0.55f);
+                    transform.rotation = Quaternion.Slerp(transform.rotation, interpRot, 0.55f);
+                }
+                else
+                {
+                    transform.position = Vector3.SmoothDamp(transform.position, targetPos, ref positionVelocity, smoothTime);
+                    transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * 16f);
+                }
+            }
         }
 
-        if (clearTrailOnNextFrame)
+        if (isReplaying)
         {
-            transform.position = targetPos;
-            transform.rotation = targetRot;
-            positionVelocity = Vector3.zero;
-            ClearBreadcrumbs();
-            clearTrailOnNextFrame = false;
-        }
-        else if (useRawPose)
-        {
-            transform.position = targetPos;
-            transform.rotation = targetRot;
-        }
-        else
-        {
-            transform.position = Vector3.SmoothDamp(transform.position, targetPos, ref positionVelocity, smoothTime);
-            transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * 10f);
+            if (clearTrailOnNextFrame)
+            {
+                transform.position = targetPos;
+                transform.rotation = targetRot;
+                ClearBreadcrumbs();
+                clearTrailOnNextFrame = false;
+            }
+            else
+            {
+                transform.position = targetPos;
+                transform.rotation = targetRot;
+            }
         }
 
         if (mainPropeller != null)
@@ -1063,6 +1128,9 @@ public class AUV_Telemetry_Client : MonoBehaviour
                     prevSurgeU = u;
                     prevSimTimeForAccel = simT;
 
+                    prevPhysicalPosition = physicalPosition;
+                    prevPhysicalRotation = physicalRotation;
+                    prevPacketUtcTicks = lastPacketUtcTicks;
                     physicalPosition = NedToUnityPosition(x, y, z);
                     physicalRotation = NedToUnityRotation(roll, pitch, yaw);
                     ukfUnityPosition = NedToUnityPosition(ukfX, ukfY, ukfZ);
@@ -1160,6 +1228,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
         string sideFansStr = enableSideFans ? "true" : "false";
         string pausedStr = simPaused ? "true" : "false";
         string inspStr = inspectionMode ? "true" : "false";
+        string vertStr = verticalSonarMode ? "true" : "false";
         string initZField = pendingInitZ > 0f
             ? FormattableString.Invariant($", \"init_z\": {pendingInitZ}")
             : "";
@@ -1167,7 +1236,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
         pendingInitZ = -1f;
 
         string jsonPayload = FormattableString.Invariant(
-            $"{{\"guidance_mode\": \"{guidanceMode}\", \"path_mode\": \"{pathMode}\", \"actuator_config\": \"{actuatorConfig}\", \"seabed_depth_m\": {seabedDepthM}, \"inspection_mode\": {inspStr}, \"target_x\": {targetX}, \"target_y\": {targetY}, \"target_z\": {targetDepthZ}, \"target_vx\": {targetVx}, \"target_vy\": {targetVy}, \"target_vz\": {targetVz}, \"target_roll_deg\": {targetRollDeg}, \"target_pitch_deg\": {targetPitchDeg}, \"target_yaw_deg\": {targetYawDeg}, \"manual_surge\": {manualSurge}, \"manual_sway\": {manualSway}, \"manual_heave\": {manualHeave}, \"manual_roll\": {manualRoll}, \"manual_pitch\": {manualPitch}, \"manual_yaw\": {manualYaw}, \"current_vx\": {currentVx}, \"current_vy\": {currentVy}, \"dist_force_x\": {distForceX}, \"dist_force_y\": {distForceY}, \"temperature\": {waterTemperature}, \"salinity\": {waterSalinity}, \"wave_height\": {waveHeight}, \"wave_period\": {wavePeriod}, \"wave_direction_deg\": {waveDirectionDeg}, \"drfm_freq_hz\": {drfmFreqKhz * 1000f}, \"drfm_dist_m\": {drfmPhantomRange}, \"drfm_vel_mps\": {drfmPhantomSpeed}, \"controller_mode\": \"{controllerMode}\", \"enable_side_fans\": {sideFansStr}, \"paused\": {pausedStr}, \"reset_sim\": {resetStr}{initZField}}}"
+            $"{{\"guidance_mode\": \"{guidanceMode}\", \"path_mode\": \"{pathMode}\", \"actuator_config\": \"{actuatorConfig}\", \"terrain_mode\": \"{terrainMode}\", \"vertical_sonar_mode\": {vertStr}, \"seabed_depth_m\": {seabedDepthM}, \"inspection_mode\": {inspStr}, \"target_x\": {targetX}, \"target_y\": {targetY}, \"target_z\": {targetDepthZ}, \"target_vx\": {targetVx}, \"target_vy\": {targetVy}, \"target_vz\": {targetVz}, \"target_roll_deg\": {targetRollDeg}, \"target_pitch_deg\": {targetPitchDeg}, \"target_yaw_deg\": {targetYawDeg}, \"manual_surge\": {manualSurge}, \"manual_sway\": {manualSway}, \"manual_heave\": {manualHeave}, \"manual_roll\": {manualRoll}, \"manual_pitch\": {manualPitch}, \"manual_yaw\": {manualYaw}, \"current_vx\": {currentVx}, \"current_vy\": {currentVy}, \"dist_force_x\": {distForceX}, \"dist_force_y\": {distForceY}, \"temperature\": {waterTemperature}, \"salinity\": {waterSalinity}, \"wave_height\": {waveHeight}, \"wave_period\": {wavePeriod}, \"wave_direction_deg\": {waveDirectionDeg}, \"drfm_freq_hz\": {drfmFreqKhz * 1000f}, \"drfm_dist_m\": {drfmPhantomRange}, \"drfm_vel_mps\": {drfmPhantomSpeed}, \"controller_mode\": \"{controllerMode}\", \"enable_side_fans\": {sideFansStr}, \"paused\": {pausedStr}, \"reset_sim\": {resetStr}{initZField}}}"
         );
         byte[] payloadBytes = Encoding.UTF8.GetBytes(jsonPayload);
         try

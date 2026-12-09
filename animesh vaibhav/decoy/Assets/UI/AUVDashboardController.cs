@@ -52,7 +52,7 @@ public class AUVDashboardController : MonoBehaviour
     private readonly VisualElement[] tabPanes = new VisualElement[4];
 
     private Button btnGuidPos, btnGuidVel, btnGuidAtt, btnGuidMan;
-    private Button btnPathWp, btnPathPatrol, btnPathSurvey, btnActCfg;
+    private Button btnPathWp, btnPathPatrol, btnPathSurvey, btnActCfg, btnVertSonar;
     private Button btnRstPose, btnRstSurface, btnRstAtt, btnRstStop;
     private Button btnLightBow, btnLightInt, btnLightUnder, btnLightSearch;
     private Button btnLpresetStealth, btnLpresetExplore, btnLpresetInspect;
@@ -216,6 +216,7 @@ public class AUVDashboardController : MonoBehaviour
         btnPathPatrol = root.Q<Button>("btn-path-patrol");
         btnPathSurvey = root.Q<Button>("btn-path-survey");
         btnActCfg = root.Q<Button>("btn-act-cfg");
+        btnVertSonar = root.Q<Button>("btn-vert-sonar");
         btnRstPose = root.Q<Button>("btn-rst-pose");
         btnRstSurface = root.Q<Button>("btn-rst-surface");
         btnRstAtt = root.Q<Button>("btn-rst-att");
@@ -430,6 +431,7 @@ public class AUVDashboardController : MonoBehaviour
         if (btnPathPatrol != null) btnPathPatrol.clicked += () => SetPathMode("patrol");
         if (btnPathSurvey != null) btnPathSurvey.clicked += () => SetPathMode("survey");
         if (btnActCfg != null) btnActCfg.clicked += ToggleActuatorConfig;
+        if (btnVertSonar != null) btnVertSonar.clicked += ToggleVerticalSonarMode;
 
         if (btnRstPose != null) btnRstPose.clicked += ResetSimulation;
         if (btnRstSurface != null) btnRstSurface.clicked += () => SetWaypointPreset(sldTargetX != null ? sldTargetX.value : 0f, sldTargetY != null ? sldTargetY.value : 0f, 0.0f);
@@ -463,9 +465,9 @@ public class AUVDashboardController : MonoBehaviour
         if (btnManDown != null) btnManDown.clicked += () => StepManualAxis(sldManHeave, 0.45f);
         if (btnManZero != null) btnManZero.clicked += ZeroManualAxes;
 
-        if (btnWpHover != null) btnWpHover.clicked += () => SetWaypointPreset(0f, 0f, 50f);
-        if (btnWpPatrol != null) btnWpPatrol.clicked += () => SetWaypointPreset(14f, -8f, 42f);
-        if (btnWpShallow != null) btnWpShallow.clicked += () => SetWaypointPreset(6f, 4f, 12f);
+        if (btnWpHover != null) btnWpHover.clicked += () => SetWaypointPreset(0f, 0f, sldTargetZ != null && sldTargetZ.highValue < 15f ? 4.5f : 50f);
+        if (btnWpPatrol != null) btnWpPatrol.clicked += () => SetWaypointPreset(14f, -8f, sldTargetZ != null && sldTargetZ.highValue < 15f ? 5.2f : 42f);
+        if (btnWpShallow != null) btnWpShallow.clicked += () => SetWaypointPreset(6f, 4f, sldTargetZ != null && sldTargetZ.highValue < 15f ? 4.2f : 12f);
 
         if (btnEnvCalm != null) btnEnvCalm.clicked += () => ApplyEnvironmentPreset(0.05f, 0.0f, 0.25f, 8.0f, 30f);
         if (btnEnvSwell != null) btnEnvSwell.clicked += () => ApplyEnvironmentPreset(0.45f, -0.30f, 1.4f, 6.2f, 55f);
@@ -614,6 +616,18 @@ public class AUVDashboardController : MonoBehaviour
         {
             btnActCfg.text = currentActuatorCfg == "8fan" ? "CFG: 8-FAN" : "CFG: 4-FAN";
             SetButtonActive(btnActCfg, currentActuatorCfg == "8fan");
+        }
+    }
+
+    private void ToggleVerticalSonarMode()
+    {
+        if (telemetryClient == null) return;
+        bool next = !telemetryClient.VerticalSonarMode;
+        telemetryClient.SetVerticalSonarMode(next);
+        if (btnVertSonar != null)
+        {
+            btnVertSonar.text = next ? "SONAR-UP VERT: ON" : "SONAR-UP VERT: OFF";
+            SetButtonActive(btnVertSonar, next);
         }
     }
 
@@ -799,9 +813,9 @@ public class AUVDashboardController : MonoBehaviour
             suppressInputPush = true;
             try
             {
-                float low = 0f, high = 74f, defZ = 50f;
-                if (curScene == "CoastalShowcase") { low = 0f; high = 10.8f; defZ = 4.5f; }
-                else if (curScene == "DeepUnderwater") { low = 0f; high = 119f; defZ = 68f; }
+                float low = 0.55f, high = 73.5f, defZ = 50f;
+                if (curScene == "CoastalShowcase") { low = 0.55f; high = 9.75f; defZ = 4.5f; }
+                else if (curScene == "DeepUnderwater") { low = 0.55f; high = 118.5f; defZ = 68f; }
                 else if (curScene == "EngineeringInspection") { low = 0f; high = 3.8f; defZ = 2.2f; SelectTab(3); }
 
                 // Expand bounds first so narrowing highValue never triggers a stale clamp callback
@@ -898,7 +912,7 @@ public class AUVDashboardController : MonoBehaviour
                 AUVVisualRig.VisualVariant.EnhancedRestored => "HULL: CUTAWAY",
                 AUVVisualRig.VisualVariant.OriginalCutaway => "HULL: ORIG REF",
                 AUVVisualRig.VisualVariant.SimplifiedHull => "HULL: CLOSED",
-                AUVVisualRig.VisualVariant.GhostComparison => "HULL: GHOST",
+                AUVVisualRig.VisualVariant.GhostComparison => "HULL: ORIG+GHOST",
                 _ => "HULL: SIDE x2"
             };
         }
@@ -984,8 +998,8 @@ public class AUVDashboardController : MonoBehaviour
         telemetryClient.useRawPose = !telemetryClient.useRawPose;
         if (btnToggleRaw != null)
         {
-            btnToggleRaw.text = telemetryClient.useRawPose ? "RAW" : "SMOOTH";
-            SetButtonActive(btnToggleRaw, telemetryClient.useRawPose);
+            btnToggleRaw.text = telemetryClient.useRawPose ? "POSE: RAW 20Hz" : "POSE: INTERP";
+            SetButtonActive(btnToggleRaw, !telemetryClient.useRawPose);
         }
     }
 
@@ -1083,10 +1097,14 @@ public class AUVDashboardController : MonoBehaviour
             bool weathervane = (snap.envelopeFlags & 4) != 0;
             if (snap.inspectionMode)
                 lblEnvelope.text = "INSPECT LAB";
+            else if (snap.verticalSonarMode)
+                lblEnvelope.text = $"VERT SONAR | {snap.missionState}";
             else if (snap.seabedContact)
                 lblEnvelope.text = "SEABED CONTACT";
             else if (snap.surfaceContact)
                 lblEnvelope.text = "SURFACE FLOAT";
+            else if (snap.waypointClampedSafe)
+                lblEnvelope.text = $"SAFE CLR | {snap.missionState}";
             else if (snap.paused)
                 lblEnvelope.text = "PAUSED";
             else if (exceeded)

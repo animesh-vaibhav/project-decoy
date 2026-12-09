@@ -30,6 +30,7 @@ Shader "Custom/SandySeabedCaustics"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -105,6 +106,15 @@ Shader "Custom/SandySeabedCaustics"
 
                 half3 litCol = albedo * ((half3)mainLight.color * (half)ndotl + half3(0.24, 0.32, 0.34))
                              + (half3)mainLight.color * (half)(saturate(c) * 0.45);
+                #if defined(_ADDITIONAL_LIGHTS)
+                uint addCount = GetAdditionalLightsCount();
+                for (uint li = 0u; li < addCount; li++)
+                {
+                    Light addL = GetAdditionalLight(li, IN.positionWS);
+                    float diffA = saturate(dot(N, addL.direction));
+                    litCol += albedo * (half3)(addL.color * (addL.distanceAttenuation * (diffA * 1.15 + 0.18)));
+                }
+                #endif
                 float dist = length(_WorldSpaceCameraPos - IN.positionWS);
                 float depthFog = 1.0 - exp(-dist * 0.022);
                 litCol = lerp(litCol, _WaterTint.rgb, (half)saturate(depthFog * 0.75));

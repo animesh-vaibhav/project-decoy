@@ -54,7 +54,7 @@ public class SimulationSessionManager : MonoBehaviour
     {
         "Zone 1 (Bow): 25 kHz DRFM acoustic transducer nose cone & dorsal strobe.",
         "Zone 2 (Control): Forward titanium VBS bladder tank (+/-5 L) & gimbaled 4-beam DVL.",
-        "Zone 3 (Lateral): 8x ducted fans (4H + 4V across 4 radial bays) for 6-DOF control & stabilization.",
+        "Zone 3 (Lateral): 8x symmetrical ducted fans (4x90-deg circumferential bays x 2 axial) for full 6-DOF hover & control.",
         "Zone 4 (Avionics): Port cutaway electronics rack, Sony PCM-D50 recorder & 6-DOF CNC IMU.",
         "Zone 5 (Stern Fins): 4x swept NACA-0012 X-stern planes with Hadamard differential mixing.",
         "Zone 6 (Propulsion): Main aft 6-blade skewed bronze rotor inside hydro Kort nozzle (+/-2200 RPM)."
@@ -110,6 +110,7 @@ public class SimulationSessionManager : MonoBehaviour
         ResolveAndPersistCoreObjects();
         BuildEngineeringOverlays();
         if (GetComponent<V38DiagnosticHUD>() == null) gameObject.AddComponent<V38DiagnosticHUD>();
+        ApplySceneEnvironmentSettings(SceneManager.GetActiveScene().name);
     }
 
     void OnDestroy()
@@ -205,23 +206,38 @@ public class SimulationSessionManager : MonoBehaviour
 
         if (sceneName == "CoastalShowcase")
         {
-            if (cam != null) cam.backgroundColor = new Color(0.06f, 0.42f, 0.56f);
+            if (cam != null) { cam.backgroundColor = new Color(0.08f, 0.48f, 0.62f); cam.clearFlags = CameraClearFlags.SolidColor; }
+            RenderSettings.ambientSkyColor = new Color(0.28f, 0.64f, 0.76f);
+            RenderSettings.ambientEquatorColor = new Color(0.14f, 0.44f, 0.56f);
+            RenderSettings.fogColor = new Color(0.06f, 0.38f, 0.50f);
+            RenderSettings.fogDensity = 0.012f;
             telemetryClient.SetSceneBoundaries(11f, false);
-            telemetryClient.SyncDepthForSceneSwitch(4.5f, 0.16f, 10.5f);
+            telemetryClient.SyncDepthForSceneSwitch(4.5f, 0.55f, 9.75f);
             if (visualRig != null) visualRig.SetInspectionIsolation(false);
+            EnsureCoastalEnvironmentLife();
             InspectZone(-1);
         }
         else if (sceneName == "DeepUnderwater")
         {
-            if (cam != null) cam.backgroundColor = new Color(0.008f, 0.045f, 0.095f);
+            if (cam != null) { cam.backgroundColor = new Color(0.014f, 0.062f, 0.125f); cam.clearFlags = CameraClearFlags.SolidColor; }
+            RenderSettings.ambientSkyColor = new Color(0.10f, 0.22f, 0.34f);
+            RenderSettings.ambientEquatorColor = new Color(0.04f, 0.12f, 0.20f);
+            RenderSettings.fogColor = new Color(0.012f, 0.055f, 0.11f);
+            RenderSettings.fogDensity = 0.018f;
             telemetryClient.SetSceneBoundaries(120f, false);
-            telemetryClient.SyncDepthForSceneSwitch(68f, 0.16f, 118f);
+            telemetryClient.SyncDepthForSceneSwitch(68f, 0.55f, 118.5f);
             if (visualRig != null) visualRig.SetInspectionIsolation(false);
+            EnsureDeepEnvironmentLife();
             InspectZone(-1);
         }
         else if (sceneName == "EngineeringInspection")
         {
-            if (cam != null) cam.backgroundColor = new Color(0.07f, 0.11f, 0.16f);
+            if (cam != null) { cam.backgroundColor = new Color(0.56f, 0.76f, 0.90f); cam.clearFlags = CameraClearFlags.SolidColor; }
+            RenderSettings.ambientSkyColor = new Color(0.68f, 0.80f, 0.92f);
+            RenderSettings.ambientEquatorColor = new Color(0.45f, 0.54f, 0.62f);
+            RenderSettings.ambientGroundColor = new Color(0.22f, 0.26f, 0.30f);
+            RenderSettings.fogColor = new Color(0.68f, 0.82f, 0.92f);
+            RenderSettings.fogDensity = 0.0025f;
             telemetryClient.SetSceneBoundaries(4f, true);
             telemetryClient.SyncDepthForSceneSwitch(2.2f, 0.5f, 3.8f);
             if (visualRig != null)
@@ -229,19 +245,26 @@ public class SimulationSessionManager : MonoBehaviour
                 visualRig.SetVariant(AUVVisualRig.VisualVariant.EnhancedRestored);
                 visualRig.SetInspectionIsolation(true);
             }
+            EnsureInspectionDaytimeBackdrop();
             InspectZone(3);
         }
-        else // SampleScene (Open Ocean)
+        else // SampleScene (Normal / Open Ocean)
         {
-            if (cam != null) cam.backgroundColor = new Color(0.02f, 0.14f, 0.25f);
+            if (cam != null) { cam.backgroundColor = new Color(0.032f, 0.19f, 0.32f); cam.clearFlags = CameraClearFlags.SolidColor; }
+            RenderSettings.ambientSkyColor = new Color(0.28f, 0.54f, 0.68f);
+            RenderSettings.ambientEquatorColor = new Color(0.11f, 0.30f, 0.42f);
+            RenderSettings.ambientGroundColor = new Color(0.04f, 0.12f, 0.20f);
+            RenderSettings.fogColor = new Color(0.028f, 0.17f, 0.28f);
+            RenderSettings.fogDensity = 0.0095f;
             telemetryClient.SetSceneBoundaries(75f, false);
-            telemetryClient.SyncDepthForSceneSwitch(50f, 0.16f, 74.5f);
+            telemetryClient.SyncDepthForSceneSwitch(50f, 0.55f, 73.5f);
             if (visualRig != null) visualRig.SetInspectionIsolation(false);
+            EnsureNormalSeaLife();
             InspectZone(-1);
         }
 
         // Ensure physical collider exists on loaded seabed / deck plane so meshes maintain solid ground contract
-        string[] groundNames = { "Plane", "Seabed", "SandySeabed", "Coastal_Sandy_Seabed", "Deep_Abyssal_Seabed", "Inspection_Calibration_Deck" };
+        string[] groundNames = { "Plane", "Seabed", "SandySeabed", "Coastal_Sandy_Seabed", "Sandy_Coastal_Seabed", "Deep_Abyssal_Seabed", "Inspection_Calibration_Deck" };
         foreach (string gName in groundNames)
         {
             GameObject gObj = GameObject.Find(gName);
@@ -249,6 +272,149 @@ public class SimulationSessionManager : MonoBehaviour
             {
                 gObj.AddComponent<MeshCollider>();
             }
+        }
+    }
+
+    private void EnsureCoastalEnvironmentLife()
+    {
+        if (GameObject.Find("V41_Coastal_Life") != null) return;
+        GameObject root = new GameObject("V41_Coastal_Life");
+        Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+        Material kelpMat = new Material(lit); kelpMat.SetColor("_BaseColor", new Color(0.14f, 0.52f, 0.28f)); kelpMat.SetFloat("_Smoothness", 0.30f);
+        Material coralMat = new Material(lit); coralMat.SetColor("_BaseColor", new Color(0.86f, 0.42f, 0.34f)); coralMat.SetFloat("_Smoothness", 0.25f);
+        Material shellMat = new Material(lit); shellMat.SetColor("_BaseColor", new Color(0.90f, 0.84f, 0.72f)); shellMat.SetFloat("_Smoothness", 0.38f);
+        for (int i = 0; i < 18; i++)
+        {
+            float ang = i * 0.38f;
+            float rad = 3.2f + (i % 5) * 2.4f;
+            float x = Mathf.Cos(ang) * rad;
+            float z = Mathf.Sin(ang) * rad;
+            if (i % 3 == 0)
+            {
+                var kelp = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                kelp.name = $"SeaPlant_{i}";
+                Destroy(kelp.GetComponent<Collider>());
+                kelp.transform.SetParent(root.transform, false);
+                kelp.transform.position = new Vector3(x, -10.35f, z);
+                kelp.transform.localScale = new Vector3(0.14f, 0.75f + (i % 2) * 0.4f, 0.08f);
+                kelp.transform.rotation = Quaternion.Euler(8f * Mathf.Sin(i), i * 35f, 6f);
+                kelp.GetComponent<Renderer>().sharedMaterial = kelpMat;
+            }
+            else if (i % 3 == 1)
+            {
+                var coral = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                coral.name = $"CoralCluster_{i}";
+                Destroy(coral.GetComponent<Collider>());
+                coral.transform.SetParent(root.transform, false);
+                coral.transform.position = new Vector3(x, -10.78f, z);
+                coral.transform.localScale = new Vector3(0.55f, 0.32f, 0.48f);
+                coral.GetComponent<Renderer>().sharedMaterial = coralMat;
+            }
+            else
+            {
+                var shell = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                shell.name = $"Clamshell_{i}";
+                Destroy(shell.GetComponent<Collider>());
+                shell.transform.SetParent(root.transform, false);
+                shell.transform.position = new Vector3(x, -10.94f, z);
+                shell.transform.localScale = new Vector3(0.28f, 0.04f, 0.24f);
+                shell.transform.rotation = Quaternion.Euler(0f, i * 42f, 12f);
+                shell.GetComponent<Renderer>().sharedMaterial = shellMat;
+            }
+        }
+    }
+
+    private void EnsureNormalSeaLife()
+    {
+        if (GameObject.Find("V41_NormalSea_Details") != null) return;
+        GameObject root = new GameObject("V41_NormalSea_Details");
+        Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+        Material stoneMat = new Material(lit); stoneMat.SetColor("_BaseColor", new Color(0.22f, 0.28f, 0.32f)); stoneMat.SetFloat("_Smoothness", 0.16f);
+        for (int i = 0; i < 8; i++)
+        {
+            float ang = i * 0.78f;
+            float rad = 6f + (i % 4) * 4.5f;
+            var boulder = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            boulder.name = $"Pelagic_Seabed_Rock_{i}";
+            Destroy(boulder.GetComponent<Collider>());
+            boulder.transform.SetParent(root.transform, false);
+            boulder.transform.position = new Vector3(Mathf.Cos(ang) * rad, -74.3f, Mathf.Sin(ang) * rad);
+            boulder.transform.localScale = new Vector3(2.2f, 1.1f, 1.8f);
+            boulder.GetComponent<Renderer>().sharedMaterial = stoneMat;
+        }
+    }
+
+    private void EnsureDeepEnvironmentLife()
+    {
+        if (GameObject.Find("V41_Deep_Vents") != null) return;
+        GameObject root = new GameObject("V41_Deep_Vents");
+        Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+        Material basalt = new Material(lit); basalt.SetColor("_BaseColor", new Color(0.14f, 0.18f, 0.23f)); basalt.SetFloat("_Smoothness", 0.20f);
+        Material tubeGlow = new Material(lit); tubeGlow.SetColor("_BaseColor", new Color(0.18f, 0.62f, 0.68f)); tubeGlow.EnableKeyword("_EMISSION"); tubeGlow.SetColor("_EmissionColor", new Color(0.08f, 0.36f, 0.42f));
+        for (int i = 0; i < 6; i++)
+        {
+            float a = i * 1.05f;
+            var vent = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            vent.name = $"Abyssal_Vent_{i}";
+            Destroy(vent.GetComponent<Collider>());
+            vent.transform.SetParent(root.transform, false);
+            vent.transform.position = new Vector3(Mathf.Cos(a) * 9f, -118.5f, Mathf.Sin(a) * 9f);
+            vent.transform.localScale = new Vector3(0.85f, 1.8f, 0.85f);
+            vent.GetComponent<Renderer>().sharedMaterial = basalt;
+
+            var lip = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            lip.name = $"Vent_BioGlow_{i}";
+            Destroy(lip.GetComponent<Collider>());
+            lip.transform.SetParent(vent.transform, false);
+            lip.transform.localPosition = new Vector3(0f, 0.95f, 0f);
+            lip.transform.localScale = new Vector3(0.55f, 0.25f, 0.55f);
+            lip.GetComponent<Renderer>().sharedMaterial = tubeGlow;
+        }
+    }
+
+    private void EnsureInspectionDaytimeBackdrop()
+    {
+        if (GameObject.Find("V41_Inspection_Daytime_Backdrop") != null) return;
+        // Built purely inside active EngineeringInspection scene -> auto-destroyed upon loading underwater scenes!
+        GameObject root = new GameObject("V41_Inspection_Daytime_Backdrop");
+        Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+        Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? lit;
+
+        GameObject seaPlane = GameObject.CreatePrimitive(PrimitiveType.Plane);
+        seaPlane.name = "Inspection_Calm_Bay_Water";
+        Destroy(seaPlane.GetComponent<Collider>());
+        seaPlane.transform.SetParent(root.transform, false);
+        seaPlane.transform.position = new Vector3(0f, -4.05f, 0f);
+        seaPlane.transform.localScale = new Vector3(30f, 1f, 30f);
+        Material bayMat = new Material(lit);
+        bayMat.SetColor("_BaseColor", new Color(0.18f, 0.46f, 0.58f));
+        bayMat.SetFloat("_Smoothness", 0.72f);
+        seaPlane.GetComponent<Renderer>().sharedMaterial = bayMat;
+
+        // Distant daytime coastal ridge silhouettes on horizon (pure lightweight static low-poly hills)
+        Material ridgeMat = new Material(unlit) { color = new Color(0.32f, 0.44f, 0.48f, 1f) };
+        for (int i = 0; i < 10; i++)
+        {
+            float a = (i / 10f) * Mathf.PI * 2f;
+            float r = 105f;
+            var hill = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            hill.name = $"Distant_Coast_Hill_{i}";
+            Destroy(hill.GetComponent<Collider>());
+            hill.transform.SetParent(root.transform, false);
+            hill.transform.position = new Vector3(Mathf.Cos(a) * r, -4.6f, Mathf.Sin(a) * r);
+            hill.transform.localScale = new Vector3(72f, 8.5f + (i % 3) * 3.5f, 26f);
+            hill.transform.LookAt(Vector3.zero);
+            hill.GetComponent<Renderer>().sharedMaterial = ridgeMat;
+        }
+        GameObject oldKey = GameObject.Find("Inspection_Cutaway_KeyLight");
+        if (oldKey != null) { Light okl = oldKey.GetComponent<Light>(); if (okl != null) okl.intensity = 0.85f; }
+
+        GameObject sunGo = GameObject.Find("Directional Light");
+        if (sunGo != null)
+        {
+            sunGo.transform.rotation = Quaternion.Euler(46f, 165f, 0f);
+            Light sun = sunGo.GetComponent<Light>();
+            if (sun != null) { sun.color = new Color(1.0f, 0.96f, 0.90f); sun.intensity = 1.95f; }
         }
     }
 
@@ -352,7 +518,7 @@ public class SimulationSessionManager : MonoBehaviour
         return lr;
     }
 
-    void Update()
+    void LateUpdate()
     {
 #if ENABLE_INPUT_SYSTEM
         if (Keyboard.current != null && Keyboard.current.f1Key.wasPressedThisFrame)
