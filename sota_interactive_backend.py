@@ -157,6 +157,9 @@ class AUVSimulationBackend:
         self.surface_contact = False
         self.actuator_config = "8fan"  # "8fan" (4H + 4V full-rank 6-DOF) or "4fan" (legacy 5-component)
         self.guidance_mode = "position"  # "position", "velocity", "attitude", or "manual"
+        self.mission_state = "IDLE"      # "IDLE", "PATH_FOLLOWING", "APPROACH", "CAPTURE", "HOLD", "RECOVERY"
+        self._hold_latched = False
+        self._capture_dwell_s = 0.0
         self.path_mode = "waypoint"      # "waypoint", "patrol", or "survey"
         self.path_waypoints: list[list[float]] = []
         self.path_wp_idx = 0
@@ -174,6 +177,7 @@ class AUVSimulationBackend:
         self._last_wp_xy = np.zeros(2, dtype=np.float64)
         self._guided_psi = 0.0
         self._prev_u_cmd_est = 0.0
+        self._pinn_res_filt = np.zeros(6, dtype=np.float64)
         self.last_desired_heading_rad = 0.0
         self.last_cross_track_m = 0.0
         self.last_heading_err_rad = 0.0
@@ -504,22 +508,32 @@ class AUVSimulationBackend:
         eta = x_clean[0:6]
         nu = x_clean[6:12]
 
-        # Advance multi-waypoint Patrol / Survey legs smoothly
+        # Advance multi-waypoint Patrol / Survey legs cleanly using continuous lookahead trigger
         if self.guidance_mode == "position" and self.path_mode in ("patrol", "survey") and self.path_waypoints:
-            wp_cur = self.path_waypoints[self.path_wp_idx % len(self.path_waypoints)]
+            n_wps = len(self.path_waypoints)
+            wp_cur = self.path_waypoints[self.path_wp_idx % n_wps]
+            wp_prev = self.path_waypoints[(self.path_wp_idx - 1) % n_wps]
             self.target_state[0:3] = wp_cur
-            dist_wp_3d = np.hypot(wp_cur[0] - eta[0], wp_cur[1] - eta[1])
-            if dist_wp_3d < 2.2 and abs(wp_cur[2] - eta[2]) < 1.2:
-                self.path_wp_idx = (self.path_wp_idx + 1) % len(self.path_waypoints)
+            seg_dx = float(wp_cur[0] - wp_prev[0])
+            seg_dy = float(wp_cur[1] - wp_prev[1])
+            seg_len = float(np.hypot(seg_dx, seg_dy))
+            dist_wp_2d = float(np.hypot(wp_cur[0] - eta[0], wp_cur[1] - eta[1]))
+            # Trigger leg transition smoothly 3.0 m ahead of corner along continuous segment
+            switch_radius = min(3.0, 0.35 * seg_len) if seg_len > 4.0 else 2.0
+            if dist_wp_2d < switch_radius and abs(wp_cur[2] - eta[2]) < 1.5:
+                self.path_wp_idx = (self.path_wp_idx + 1) % n_wps
                 self._leg_start_xy = np.copy(eta[0:2])
                 self._los_y_int = 0.0
                 self.target_state[0:3] = self.path_waypoints[self.path_wp_idx]
 
-        # Track leg origin whenever target XY jumps significantly
+        # Track leg origin and reset capture latch whenever target XY moves
         if float(np.hypot(self.target_state[0] - self._last_wp_xy[0], self.target_state[1] - self._last_wp_xy[1])) > 0.5:
             self._leg_start_xy = np.copy(eta[0:2])
             self._last_wp_xy = np.copy(self.target_state[0:2])
             self._los_y_int = 0.0
+            if self.path_mode == "waypoint":
+                self._hold_latched = False
+                self._capture_dwell_s = 0.0
 
         c_ps, s_ps = np.cos(eta[5]), np.sin(eta[5])
         err_pos = self.target_state[0:3] - eta[0:3]
@@ -527,6 +541,7 @@ class AUVSimulationBackend:
         in_transit = False
 
         if self.guidance_mode == "velocity":
+            self.mission_state = "IDLE"
             self.weathervaning_active = False
             self.last_cross_track_m = 0.0
             self.last_desired_heading_rad = float(eta[5])
@@ -562,6 +577,7 @@ class AUVSimulationBackend:
                 - np.array([5.5, 5.2, 2.8]) * nu[3:6]
             )
         elif self.guidance_mode == "attitude":
+            self.mission_state = "IDLE"
             # Hold XYZ cleanly while decoupling Roll/Pitch/Yaw setpoints
             self._depth_err_int = float(np.clip(self._depth_err_int + err_pos[2] * self.dt, -25.0, 25.0))
             vbs_target = float(
@@ -584,6 +600,7 @@ class AUVSimulationBackend:
             att_kd = np.array([3.0, 3.0, 4.2, 3.4, 3.8, 3.4], dtype=np.float64)
             nu_dot_ref = att_gains * pos_smooth + att_int_gains * np.concatenate((np.zeros(3), self._att_err_int)) - att_kd * nu
         elif self.guidance_mode == "manual":
+            self.mission_state = "IDLE"
             # Fly-by-wire 6-axis pilot control: slew-shaped surge, CG decoupling, Earth depth-hold, Pitch/Roll SAS
             for ax_idx in range(6):
                 target_ax = self.manual_axes[ax_idx]
@@ -673,8 +690,45 @@ class AUVSimulationBackend:
                 y_e = 0.0
             self.last_cross_track_m = y_e
 
+            # Adaptive ILOS + Braking Approach + Hysteresis Capture & Station-Keeping State Machine
+            dist_3d = float(np.linalg.norm(err_pos))
+            v_horiz = float(np.hypot(nu[0], nu[1]))
+            h_target_err = abs(float(((self.target_state[5] - eta[5] + np.pi) % (2.0 * np.pi)) - np.pi))
+
             guided_target = np.copy(self.target_state)
-            in_transit = dist_xy >= 2.2 or (self.path_mode in ("patrol", "survey") and dist_xy >= 1.4)
+            if self.path_mode in ("patrol", "survey"):
+                self.mission_state = "PATH_FOLLOWING"
+                self._hold_latched = False
+                in_transit = dist_xy >= 1.2
+            else:
+                if self._hold_latched:
+                    if dist_3d > 1.35:
+                        self._hold_latched = False
+                        self._capture_dwell_s = 0.0
+                        self.mission_state = "RECOVERY"
+                        in_transit = dist_xy >= 1.25
+                    else:
+                        self.mission_state = "HOLD"
+                        in_transit = False
+                elif dist_xy > 5.0:
+                    self.mission_state = "PATH_FOLLOWING"
+                    self._capture_dwell_s = 0.0
+                    in_transit = True
+                elif dist_xy > 0.95:
+                    self.mission_state = "APPROACH"
+                    self._capture_dwell_s = 0.0
+                    in_transit = True
+                else:
+                    self.mission_state = "CAPTURE"
+                    in_transit = False
+                    if dist_3d <= 0.60 and v_horiz <= 0.25 and h_target_err <= np.radians(12.0):
+                        self._capture_dwell_s += self.dt
+                        if self._capture_dwell_s >= 0.50:
+                            self._hold_latched = True
+                            self.mission_state = "HOLD"
+                    else:
+                        self._capture_dwell_s = max(0.0, self._capture_dwell_s - 0.5 * self.dt)
+
             if in_transit:
                 delta = float(np.clip(0.85 * dist_xy, 2.5, 5.5))
                 self._los_y_int = float(
@@ -690,9 +744,8 @@ class AUVSimulationBackend:
                 else:
                     self.weathervaning_active = False
 
-                # Smooth slew-rate limit on desired heading for physically coherent arcs
                 yaw_step = float(((psi_los - self._guided_psi + np.pi) % (2.0 * np.pi)) - np.pi)
-                max_yaw_step = np.radians(32.0) * self.dt
+                max_yaw_step = np.radians(28.0 if self.path_mode in ("patrol", "survey") else 32.0) * self.dt
                 self._guided_psi = float(((self._guided_psi + np.clip(yaw_step, -max_yaw_step, max_yaw_step) + np.pi) % (2.0 * np.pi)) - np.pi)
                 guided_target[5] = self._guided_psi
             elif abs(self.tau_d_hat[1]) > 0.85 * lat_cap:
@@ -704,8 +757,7 @@ class AUVSimulationBackend:
                 self._guided_psi = guided_target[5]
             else:
                 self.weathervaning_active = False
-                # Smooth blend from transit heading to target heading as vehicle arrives inside 2.2m
-                blend = float(np.clip((dist_xy - 0.8) / 1.4, 0.0, 1.0))
+                blend = 0.0 if self.mission_state in ("CAPTURE", "HOLD") else float(np.clip((dist_xy - 0.8) / 1.4, 0.0, 1.0))
                 dpsi = float(((self._guided_psi - self.target_state[5] + np.pi) % (2.0 * np.pi)) - np.pi)
                 guided_target[5] = float(((self.target_state[5] + blend * dpsi + np.pi) % (2.0 * np.pi)) - np.pi)
 
@@ -719,21 +771,24 @@ class AUVSimulationBackend:
 
             if in_transit:
                 heading_cos = max(0.0, float(np.cos(err_eta[5])))
-                u_cruise = min(1.85, 0.72 * dist_xy) * max(0.15, heading_cos ** 2)
                 if self.path_mode in ("patrol", "survey"):
-                    u_cruise = min(1.65, max(0.65, 0.65 * dist_xy)) * max(0.18, heading_cos ** 2)
+                    u_cruise = min(1.55, max(0.65, 0.55 * dist_xy)) * max(0.16, heading_cos ** 2)
+                else:
+                    # Physics braking envelope prevents high-speed target overshoot & orbiting
+                    u_brake = float(np.sqrt(2.0 * 0.50 * max(dist_xy - 0.30, 0.0)))
+                    u_cruise = min(1.85, u_brake, 0.72 * dist_xy) * max(0.15, heading_cos ** 2)
                 nu_dot_ref = np.zeros(6, dtype=np.float64)
                 nu_dot_ref[0] = 2.4 * (u_cruise - nu[0])
-                nu_dot_ref[1] = 1.0 * float(np.tanh(err_body[1])) - 3.4 * nu[1]
+                nu_dot_ref[1] = 0.9 * float(np.tanh(err_body[1])) - 3.6 * nu[1]
                 nu_dot_ref[2] = 1.6 * float(np.tanh(err_body[2]) * min(abs(err_body[2]), 2.0)) - 4.2 * nu[2]
                 nu_dot_ref[3] = 14.0 * (-eta[3]) - 6.0 * nu[3]
                 nu_dot_ref[4] = 10.0 * (-eta[4]) - 5.2 * nu[4]
-                nu_dot_ref[5] = 2.6 * float(np.tanh(err_eta[5] * 1.6)) - 3.2 * nu[5]
+                nu_dot_ref[5] = 2.4 * float(np.tanh(err_eta[5] * 1.6)) - 3.4 * nu[5]
             else:
                 pos_smooth = np.tanh(err_body) * np.minimum(np.abs(err_body), 2.0)
                 pos_smooth[3:6] = np.tanh(err_body[3:6] * 2.0)
-                kp_eff = np.array([1.1, 1.1, 1.3, 2.8, 2.8, 2.8], dtype=np.float64)
-                kd_eff = np.array([3.0, 3.0, 4.0, 2.8, 3.2, 3.0], dtype=np.float64)
+                kp_eff = np.array([1.25, 1.25, 1.4, 3.2, 3.2, 3.0], dtype=np.float64)
+                kd_eff = np.array([3.2, 3.2, 4.2, 3.2, 3.6, 3.4], dtype=np.float64)
                 nu_dot_ref = kp_eff * pos_smooth - kd_eff * nu
 
         vbs_delta = float(np.clip(vbs_target - self.current_env[4], -fossen.VBS_PUMP_RATE * self.dt, fossen.VBS_PUMP_RATE * self.dt))
@@ -751,13 +806,35 @@ class AUVSimulationBackend:
             M_dyn, C_dyn, D_dyn, _ = self.query_onnx_diagnostics(x_clean, self.current_env)
             self.last_onnx_ms = (time.perf_counter() - t_onnx0) * 1000.0
             M_mat = M_dyn[0].astype(np.float64)
-            c_vec = C_dyn[0].astype(np.float64) @ nu
-            d_vec = D_dyn[0].astype(np.float64) @ nu
-            tau_mpc = M_mat @ nu_dot_ref + c_vec + d_vec + g_passive
-            self.last_pinn_residual = float(np.linalg.norm(M_rho_inv @ (tau_mpc - tau_fossen)))
+            C_mat = C_dyn[0].astype(np.float64)
+            D_mat = D_dyn[0].astype(np.float64)
+            if (
+                np.all(np.isfinite(M_mat))
+                and np.all(np.isfinite(C_mat))
+                and np.all(np.isfinite(D_mat))
+                and np.all(np.linalg.eigvalsh(0.5 * (M_mat + M_mat.T)) > 0.0)
+            ):
+                # Isolate learned residual vs training-domain diagonal Fossen terms so aft tail weathervane physics is never dropped
+                visc_sc = self.viscosity / fossen.REF_VISCOSITY
+                rho_sc = rho / fossen.REF_RHO
+                d_diag_base = (fossen.D_LIN * visc_sc + fossen.D_QUAD * rho_sc * np.abs(nu)) * nu
+                tau_nn_base = M_mat @ nu_dot_ref + (C_mat @ nu) + (D_mat @ nu)
+                tau_diag_ref = M_rho @ nu_dot_ref + c_fossen + d_diag_base
+                raw_res = tau_nn_base - tau_diag_ref
+                bounded_res = np.concatenate([
+                    np.clip(raw_res[0:3], -15.0, 15.0),
+                    np.clip(raw_res[3:6], -3.0, 3.0),
+                ])
+                self._pinn_res_filt = 0.22 * bounded_res + 0.78 * self._pinn_res_filt
+                tau_mpc = tau_fossen + self._pinn_res_filt
+                self.last_pinn_residual = float(np.linalg.norm(M_rho_inv @ (tau_mpc - tau_fossen)))
+            else:
+                self.last_pinn_residual = 0.0
+                tau_mpc = tau_fossen
         else:
             self.last_onnx_ms = 0.0
             self.last_pinn_residual = 0.0
+            self._pinn_res_filt *= 0.8
             tau_mpc = tau_fossen
 
         tau_des = tau_mpc - self.tau_d_hat
@@ -777,7 +854,9 @@ class AUVSimulationBackend:
         self.last_side_fan_rpm = alloc["side_fan_rpm"]
         self.last_side_fan_rpms = alloc["side_fan_rpms"]
         self.last_vert_fan_rpms = alloc["vert_fan_rpms"]
-        self.last_fins = alloc["fins"]
+        # Realistic waterproof fin-servo slew limit (140 deg/s) prevents sharp sensor-noise steps
+        max_fin_delta = np.radians(140.0) * self.dt
+        self.last_fins = self.last_fins + np.clip(alloc["fins"] - self.last_fins, -max_fin_delta, max_fin_delta)
         self.last_saturation = alloc["saturation"]
         if self.guidance_mode == "velocity":
             self.envelope_exceeded = bool(alloc["saturation"] >= 0.99 and np.linalg.norm(self.target_vel_body - nu[0:3]) > 0.4)
@@ -840,6 +919,8 @@ class AUVSimulationBackend:
             g_forces[3] = (fossen.Z_G * W - fossen.Z_B * B) * np.cos(theta) * np.sin(phi)
             g_forces[4] = (fossen.Z_G * W - fossen.Z_B * B) * np.sin(theta)
             d_forces[2] -= 320.0 * (1.0 - sub_frac) * nu[2]
+            d_forces[3] -= 14.0 * (1.0 - sub_frac) * nu[3]
+            d_forces[4] -= 38.0 * (1.0 - sub_frac) * nu[4]
         else:
             g_forces = fossen.compute_restoring_forces(eta, rho, self.current_env[4])
 
@@ -857,6 +938,7 @@ class AUVSimulationBackend:
         rho = float(self.current_env[2])
         spoof_delay = (2.0 * self.phantom_dist) / c_sound
         spoof_doppler = 2.0 * self.f_0 * ((self.phantom_vel - float(clean_state[6])) / c_sound)
+        m_state_id = {"IDLE": 0, "PATH_FOLLOWING": 1, "APPROACH": 2, "CAPTURE": 3, "HOLD": 4, "RECOVERY": 5}.get(self.mission_state, 0)
         flags = float(
             (1 if self.enable_side_fans else 0)
             | (2 if self.envelope_exceeded else 0)
@@ -866,6 +948,7 @@ class AUVSimulationBackend:
             | (32 if self.surface_contact else 0)
             | (64 if self.inspection_mode else 0)
             | (128 if self.actuator_config == "8fan" else 0)
+            | ((m_state_id & 7) << 8)
         )
         return struct.pack(
             "42f",

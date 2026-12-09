@@ -65,13 +65,14 @@ SIDE_FAN_DIRS = np.array([
     [0.0, 1.0, 0.0],
 ], dtype=np.float64)
 
-VERT_FAN_Y_OFFSET = 0.22      # Lateral lever arm for 4x vertical hover/attitude ducted fans
+VERT_FAN_Y_OFFSET = 0.22      # Lateral lever arm for 4x vertical shoulder/bilge ducted fans
+VERT_FAN_Z_OFFSET = 0.21      # Circumferential dorsal/ventral bilge radial offset (clear of DVL & spine)
 VERT_FAN_PER_UNIT_MAX = 35.0  # 35 N per vertical ducted fan x 4 = 140 N heave total
 VERT_FAN_POSITIONS = np.array([
-    [SIDE_FAN_X_FWD, -VERT_FAN_Y_OFFSET, 0.0],  # V1: Port Fwd Vertical
-    [SIDE_FAN_X_AFT, -VERT_FAN_Y_OFFSET, 0.0],  # V2: Port Aft Vertical
-    [SIDE_FAN_X_FWD,  VERT_FAN_Y_OFFSET, 0.0],  # V3: Stbd Fwd Vertical
-    [SIDE_FAN_X_AFT,  VERT_FAN_Y_OFFSET, 0.0],  # V4: Stbd Aft Vertical
+    [SIDE_FAN_X_FWD, -VERT_FAN_Y_OFFSET, -VERT_FAN_Z_OFFSET],  # V1: Port-Upper Fwd Vertical
+    [SIDE_FAN_X_AFT, -VERT_FAN_Y_OFFSET,  VERT_FAN_Z_OFFSET],  # V2: Port-Lower Aft Vertical
+    [SIDE_FAN_X_FWD,  VERT_FAN_Y_OFFSET, -VERT_FAN_Z_OFFSET],  # V3: Stbd-Upper Fwd Vertical
+    [SIDE_FAN_X_AFT,  VERT_FAN_Y_OFFSET,  VERT_FAN_Z_OFFSET],  # V4: Stbd-Lower Aft Vertical
 ], dtype=np.float64)
 VERT_FAN_DIRS = np.array([
     [0.0, 0.0, 1.0],
@@ -331,11 +332,12 @@ def compute_wave_velocity_and_forces(
     v_wave_ned = np.array([u_orb * c_dir, u_orb * s_dir, w_orb], dtype=np.float64)
 
     # First-order wave pressure heave and wave-slope pitch/roll excitation
+    # Longitudinal pitch scales with hull LENGTH (2.5m); transverse roll scales with beam (0.28*DIAMETER)
     slope = amp * k * atten
     buoy_ref = rho * GRAVITY * VOLUME_BASE
     f_heave = 0.35 * buoy_ref * slope * s_ph
     m_pitch = 0.25 * buoy_ref * LENGTH * slope * c_ph * c_dir
-    m_roll = 0.25 * buoy_ref * LENGTH * slope * c_ph * s_dir
+    m_roll = 0.25 * buoy_ref * (0.28 * DIAMETER) * slope * c_ph * s_dir
     tau_wave = np.array([0.0, 0.0, f_heave, m_roll, m_pitch, 0.0], dtype=np.float64)
     return v_wave_ned, tau_wave
 
@@ -427,12 +429,14 @@ def allocate_actuators(
     tunnel_delivered = lat_cmd * tunnel_decay
     rem_sway = req_sway - tunnel_delivered
 
-    # 3. X-Stern Fin allocation (exact orthogonal Hadamard inverse)
-    speed_sq = max(float(np.sum(nu_r[0:3] ** 2)), 0.05)
+    # 3. X-Stern Fin allocation (smoothly fade fin deflections at near-zero flow to prevent empty-water chatter)
+    v_rel_mag = float(np.linalg.norm(nu_r[0:3]))
+    speed_sq = max(v_rel_mag ** 2, 0.05)
+    fin_flow_authority = float(np.clip((v_rel_mag - 0.15) / 0.45, 0.0, 1.0)) if (enable_side_fans and actuator_config == "8fan") else 1.0
     fin_k = 0.5 * rho * speed_sq * 0.024 * 0.95 * 1.85
-    d_K = float(tau_des[3]) / fin_k
-    d_M = float(tau_des[4]) / fin_k
-    d_N = float(tau_des[5]) / fin_k
+    d_K = (float(tau_des[3]) / fin_k) * fin_flow_authority
+    d_M = (float(tau_des[4]) / fin_k) * fin_flow_authority
+    d_N = (float(tau_des[5]) / fin_k) * fin_flow_authority
 
     fins_raw = np.array(
         [
@@ -487,15 +491,14 @@ def allocate_actuators(
         fz = 0.25 * (req_heave * inv_decay)
         fk = (req_roll_rem * inv_decay) / (4.0 * VERT_FAN_Y_OFFSET)
         fm = (req_pitch_rem * inv_decay) / (4.0 * SIDE_FAN_X_FWD)
-        f_vert_raw = np.array([
-            fz - fk - fm,  # V1 Port Fwd
-            fz - fk + fm,  # V2 Port Aft
-            fz + fk - fm,  # V3 Stbd Fwd
-            fz + fk + fm,  # V4 Stbd Aft
-        ], dtype=np.float64)
-        max_v = float(np.max(np.abs(f_vert_raw)))
-        if max_v > VERT_FAN_PER_UNIT_MAX:
-            f_vert_raw = f_vert_raw * (VERT_FAN_PER_UNIT_MAX / max_v)
+        # Prioritize Roll/Pitch upright authority over pure heave if combined thrust clips +/-35N
+        f_att = np.array([-fk - fm, -fk + fm, fk - fm, fk + fm], dtype=np.float64)
+        max_att = float(np.max(np.abs(f_att)))
+        if max_att > VERT_FAN_PER_UNIT_MAX:
+            f_att = f_att * (VERT_FAN_PER_UNIT_MAX / max_att)
+        max_heave_room = float(np.min(VERT_FAN_PER_UNIT_MAX - np.abs(f_att)))
+        fz_clamped = float(np.clip(fz, -max_heave_room, max_heave_room))
+        f_vert_raw = f_att + fz_clamped
         f_vert_cmd = np.where(np.abs(f_vert_raw) < 0.05, 0.0, f_vert_raw)
         tau_vert = B_EIGHT_THRUSTERS[:, 4:8] @ (f_vert_cmd * side_decay)
         vert_fan_rpms = (f_vert_cmd / VERT_FAN_PER_UNIT_MAX) * SIDE_FAN_MAX_RPM
