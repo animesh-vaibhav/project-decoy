@@ -40,12 +40,16 @@ public static class V42LiveVerify
 
         var snap = client != null ? client.GetSnapshot() : default;
         float fps = 1f / Mathf.Max(0.001f, Time.unscaledDeltaTime);
-        return $"scene={SceneManager.GetActiveScene().name} conn={snap.connected} path={snap.pathMode} wp={snap.pathWaypointIndex}/{snap.pathWaypointCount} tgt=({snap.targetNedPosition.x:F1},{snap.targetNedPosition.y:F1},{snap.targetNedPosition.z:F1}) pos=({snap.nedPosition.x:F2},{snap.nedPosition.y:F2},{snap.nedPosition.z:F2}) pitch={snap.nedEulerRad.y * Mathf.Rad2Deg:F1}deg vert={snap.verticalSonarMode} onnx={snap.onnxInferenceMs:F2}ms fps={fps:F0}";
+        GameObject biome = GameObject.Find("V42_Coastal_Biome") ?? GameObject.Find("V42_NormalSea_Biome") ?? GameObject.Find("V42_Deep_Biome");
+        int bCount = biome != null ? biome.transform.childCount : 0;
+        int obsCount = biome != null ? biome.GetComponentsInChildren<Collider>(true).Length : 0;
+        return $"scene={SceneManager.GetActiveScene().name} conn={snap.connected} path={snap.pathMode} wp={snap.pathWaypointIndex}/{snap.pathWaypointCount} tgt=({snap.targetNedPosition.x:F1},{snap.targetNedPosition.y:F1},{snap.targetNedPosition.z:F1}) pos=({snap.nedPosition.x:F2},{snap.nedPosition.y:F2},{snap.nedPosition.z:F2}) pitch={snap.nedEulerRad.y * Mathf.Rad2Deg:F1}deg vert={snap.verticalSonarMode} onnx={snap.onnxInferenceMs:F2}ms biome={bCount}(obsCol={obsCount}) fps={fps:F0}";
     }
 
     public static Task<string> RunCoastal() => SwitchAndSettle("CoastalShowcase", true, false, true, 0, 4500);
+    public static Task<string> RunNormalBiome() => SwitchAndSettle("SampleScene", true, false, true, 0, 4500);
     public static Task<string> RunNormalSonarUp() => SwitchAndSettle("SampleScene", false, true, true, 2, 5000);
-    public static Task<string> RunDeep() => SwitchAndSettle("DeepUnderwater", false, false, true, 1, 3000);
+    public static Task<string> RunDeep() => SwitchAndSettle("DeepUnderwater", false, false, true, 1, 3500);
     public static Task<string> RunInspection() => SwitchAndSettle("EngineeringInspection", false, false, false, 3, 2500);
 
     public static async Task<string> InspectCoastalObjects()

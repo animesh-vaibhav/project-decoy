@@ -28,7 +28,7 @@ public class AUVVisualRig : MonoBehaviour
     public bool headlightEnabled = true;
     public bool interiorLightEnabled = true;
     public bool undersideLightEnabled = true;
-    public bool searchlightEnabled = false;
+    public bool searchlightEnabled = true;
     [Range(0.2f, 2.0f)]
     public float lightIntensityScale = 1.0f;
     [Range(0.25f, 2.0f)]
@@ -47,6 +47,7 @@ public class AUVVisualRig : MonoBehaviour
     private Light interiorFillLight;
     private Light undersideSpotLight;
     private Light searchSpotLight;
+    private Light hullFillLight;
     private GameObject ghostReferenceRoot;
     private Renderer strobeRenderer;
     private Renderer pcbLedRenderer;
@@ -165,12 +166,12 @@ public class AUVVisualRig : MonoBehaviour
         matHullComposite.SetFloat("_BumpScale", 0.45f);
         matHullComposite.EnableKeyword("_NORMALMAP");
 
-        Material matTitanium = MakeLitMat(litShader, new Color(0.28f, 0.33f, 0.40f), 0.72f, 0.46f);
-        Material matVesselSilver = MakeLitMat(litShader, new Color(0.62f, 0.67f, 0.73f), 0.28f, 0.24f);
+        Material matTitanium = MakeLitMat(litShader, new Color(0.35f, 0.41f, 0.48f), 0.72f, 0.48f);
+        Material matVesselSilver = MakeLitMat(litShader, new Color(0.64f, 0.69f, 0.75f), 0.28f, 0.26f);
         matVesselSilver.EnableKeyword("_EMISSION");
-        matVesselSilver.SetColor("_EmissionColor", new Color(0.04f, 0.07f, 0.09f));
+        matVesselSilver.SetColor("_EmissionColor", new Color(0.05f, 0.08f, 0.11f));
         Material matVbsBand = MakeLitMat(litShader, new Color(0.24f, 0.50f, 0.62f), 0.60f, 0.52f);
-        Material matDarkFrame = MakeLitMat(litShader, new Color(0.16f, 0.19f, 0.23f), 0.50f, 0.36f);
+        Material matDarkFrame = MakeLitMat(litShader, new Color(0.22f, 0.26f, 0.31f), 0.50f, 0.40f);
         matDarkFrame.EnableKeyword("_EMISSION");
         matDarkFrame.SetColor("_EmissionColor", new Color(0.025f, 0.045f, 0.06f));
         Material matChrome = MakeLitMat(litShader, new Color(0.72f, 0.76f, 0.80f), 0.78f, 0.52f);
@@ -349,17 +350,20 @@ public class AUVVisualRig : MonoBehaviour
         undersideSpotLight.spotAngle = 82f;
         undersideSpotLight.intensity = 14.0f;
 
-        // Downward-aimed exploration Searchlight mounted cleanly below forward keel skid (no glass dome flare)
+        // Downward-forward exploration Searchlight mounted cleanly below forward keel skid (no glass dome flare)
         GameObject searchGo = new GameObject("Dorsal_Searchlight");
         searchGo.transform.SetParent(enhRoot.transform, false);
-        searchGo.transform.localPosition = new Vector3(0f, -0.35f, 0.70f);
-        searchGo.transform.localRotation = Quaternion.Euler(82f, 0f, 0f);
+        searchGo.transform.localPosition = new Vector3(0f, -0.35f, 0.72f);
+        searchGo.transform.localRotation = Quaternion.Euler(74f, 0f, 0f);
         searchSpotLight = searchGo.AddComponent<Light>();
         searchSpotLight.type = LightType.Spot;
         searchSpotLight.color = new Color(0.86f, 0.98f, 1.0f);
-        searchSpotLight.range = 64f;
-        searchSpotLight.spotAngle = 42f;
-        searchSpotLight.intensity = 34.0f;
+        searchSpotLight.range = 88f;
+        searchSpotLight.spotAngle = 50f;
+        searchSpotLight.intensity = 68.0f;
+
+        // Soft local exterior rim fill (external Spot angled inward, zero interior glare bulb)
+        hullFillLight = EnsureHullExteriorFillLight(enhRoot.transform);
 
         // =========================================================================
         // ZONE 2 (z = +0.28 .. +0.72): VBS PRESSURE VESSEL, BLADDER, CNC IMU & DVL
@@ -757,6 +761,7 @@ public class AUVVisualRig : MonoBehaviour
         if (interiorFillLight != null) interiorFillLight.enabled = false;
         undersideSpotLight = enh.Find("Ventral_Seabed_Light")?.GetComponent<Light>();
         searchSpotLight = enh.Find("Dorsal_Searchlight")?.GetComponent<Light>();
+        hullFillLight = EnsureHullExteriorFillLight(enh);
         interiorLedStripRenderer = enh.Find("Outer_Hull_Structure/Interior_LED_Channel_Top")?.GetComponent<Renderer>();
         internalKeelLedRenderer = enh.Find("Outer_Hull_Structure/Interior_LED_Channel_Keel")?.GetComponent<Renderer>();
         internalRingLedRenderer = enh.Find("Outer_Hull_Structure/Interior_LED_Channel_Ring")?.GetComponent<Renderer>();
@@ -820,22 +825,102 @@ public class AUVVisualRig : MonoBehaviour
         ApplyLightingState();
     }
 
+    private static Light EnsureHullExteriorFillLight(Transform enh)
+    {
+        Transform existing = enh.Find("Hull_Exterior_FillLight");
+        GameObject go = existing != null ? existing.gameObject : new GameObject("Hull_Exterior_FillLight");
+        if (existing == null) go.transform.SetParent(enh, false);
+        go.transform.localPosition = new Vector3(1.35f, 1.35f, -0.55f);
+        go.transform.localRotation = Quaternion.LookRotation((-go.transform.localPosition).normalized, Vector3.up);
+        Light l = go.GetComponent<Light>();
+        if (l == null) l = go.AddComponent<Light>();
+        l.type = LightType.Spot;
+        l.color = new Color(0.80f, 0.92f, 1.0f);
+        l.range = 3.6f;
+        l.spotAngle = 112f;
+        l.intensity = 9.5f;
+        l.shadows = LightShadows.None;
+        return l;
+    }
+
+    private static GameObject EnsureSearchlightBeamCone(Transform searchGo)
+    {
+        Transform existing = searchGo.Find("Searchlight_Beam_Cone");
+        if (existing != null) return existing.gameObject;
+
+        GameObject cone = new GameObject("Searchlight_Beam_Cone");
+        cone.transform.SetParent(searchGo, false);
+        cone.transform.localPosition = Vector3.zero;
+        cone.transform.localRotation = Quaternion.identity;
+
+        const int segs = 18;
+        const float len = 11.5f;
+        const float rNear = 0.06f;
+        const float rFar = 3.65f;
+        var verts = new List<Vector3>();
+        var cols = new List<Color>();
+        var tris = new List<int>();
+        for (int i = 0; i <= segs; i++)
+        {
+            float a = (float)i / segs * Mathf.PI * 2f;
+            float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+            verts.Add(new Vector3(ca * rNear, sa * rNear, 0.02f));
+            cols.Add(new Color(0.75f, 0.96f, 1.0f, 0.13f));
+            verts.Add(new Vector3(ca * rFar, sa * rFar, len));
+            cols.Add(new Color(0.45f, 0.86f, 1.0f, 0.0f));
+        }
+        for (int i = 0; i < segs; i++)
+        {
+            int i0 = i * 2, i1 = i0 + 1, i2 = i0 + 2, i3 = i0 + 3;
+            tris.Add(i0); tris.Add(i2); tris.Add(i1);
+            tris.Add(i1); tris.Add(i2); tris.Add(i3);
+        }
+        Mesh m = new Mesh { name = "SearchlightVolumetricCone" };
+        m.SetVertices(verts);
+        m.SetColors(cols);
+        m.SetTriangles(tris, 0);
+        m.RecalculateNormals();
+        m.RecalculateBounds();
+        cone.AddComponent<MeshFilter>().sharedMesh = m;
+
+        Shader pShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+        Material bm = new Material(pShader);
+        if (bm.HasProperty("_BaseColor")) bm.SetColor("_BaseColor", new Color(0.72f, 0.94f, 1.0f, 0.45f));
+        if (bm.HasProperty("_Surface")) bm.SetFloat("_Surface", 1f);
+        if (bm.HasProperty("_Blend")) bm.SetFloat("_Blend", 2f);
+        if (bm.HasProperty("_Cull")) bm.SetFloat("_Cull", 0f);
+        if (bm.HasProperty("_SrcBlend")) bm.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        if (bm.HasProperty("_DstBlend")) bm.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+        if (bm.HasProperty("_ZWrite")) bm.SetFloat("_ZWrite", 0f);
+        bm.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        bm.renderQueue = 3040;
+        var mr = cone.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = bm;
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+        return cone;
+    }
+
     public void ApplyLightingState()
     {
         float s = Mathf.Clamp(lightIntensityScale, 0.2f, 2.0f);
         bool underwaterLights = !inspectionModeIsolated;
-        if (headlightPortSpot != null) { headlightPortSpot.enabled = headlightEnabled && underwaterLights; headlightPortSpot.intensity = 3.2f * s; headlightPortSpot.range = 28f; }
-        if (headlightStbdSpot != null) { headlightStbdSpot.enabled = headlightEnabled && underwaterLights; headlightStbdSpot.intensity = 3.2f * s; headlightStbdSpot.range = 28f; }
+        if (headlightPortSpot != null) { headlightPortSpot.enabled = headlightEnabled && underwaterLights; headlightPortSpot.intensity = 28.0f * s; headlightPortSpot.range = 48f; headlightPortSpot.spotAngle = 48f; }
+        if (headlightStbdSpot != null) { headlightStbdSpot.enabled = headlightEnabled && underwaterLights; headlightStbdSpot.intensity = 28.0f * s; headlightStbdSpot.range = 48f; headlightStbdSpot.spotAngle = 48f; }
         if (interiorFillLight != null) interiorFillLight.enabled = false;
-        if (undersideSpotLight != null) { undersideSpotLight.enabled = undersideLightEnabled && underwaterLights; undersideSpotLight.intensity = 12.0f * s; undersideSpotLight.range = 28f; }
+        if (hullFillLight != null) { hullFillLight.enabled = underwaterLights; hullFillLight.intensity = 9.5f * s; hullFillLight.range = 3.6f; hullFillLight.spotAngle = 112f; }
+        if (undersideSpotLight != null) { undersideSpotLight.enabled = undersideLightEnabled && underwaterLights; undersideSpotLight.intensity = 42.0f * s; undersideSpotLight.range = 52f; undersideSpotLight.spotAngle = 84f; }
         if (searchSpotLight != null)
         {
-            searchSpotLight.enabled = searchlightEnabled && underwaterLights;
-            searchSpotLight.transform.localPosition = new Vector3(0f, -0.35f, 0.70f);
-            searchSpotLight.transform.localRotation = Quaternion.Euler(84f, 0f, 0f);
-            searchSpotLight.intensity = 38.0f * s;
-            searchSpotLight.range = 76f;
-            searchSpotLight.spotAngle = 46f;
+            bool activeSearch = searchlightEnabled && underwaterLights;
+            searchSpotLight.enabled = activeSearch;
+            searchSpotLight.transform.localPosition = new Vector3(0f, -0.35f, 0.72f);
+            searchSpotLight.transform.localRotation = Quaternion.Euler(72f, 0f, 0f);
+            searchSpotLight.intensity = 165.0f * s;
+            searchSpotLight.range = 92f;
+            searchSpotLight.spotAngle = 52f;
+            GameObject cone = EnsureSearchlightBeamCone(searchSpotLight.transform);
+            cone.SetActive(activeSearch);
         }
         Color ledCol = interiorLightEnabled ? new Color(0.24f, 0.38f, 0.44f) * s : Color.black;
         if (interiorLedStripRenderer != null) SetRendererEmission(interiorLedStripRenderer, ledCol);

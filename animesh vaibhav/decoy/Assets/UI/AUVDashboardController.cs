@@ -38,7 +38,7 @@ public class AUVDashboardController : MonoBehaviour
     private bool bowLightOn = true;
     private bool intLightOn = true;
     private bool underLightOn = true;
-    private bool searchLightOn = false;
+    private bool searchLightOn = true;
     private float lightIntensityScale = 1.0f;
     private AUVVisualRig.VisualVariant currentVariant = AUVVisualRig.VisualVariant.EnhancedRestored;
 

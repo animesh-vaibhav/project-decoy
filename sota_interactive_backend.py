@@ -101,7 +101,8 @@ class AUVSimulationBackend:
         self.Kd = np.diag([3.0, 3.0, 4.0, 2.5, 3.0, 3.0])
 
         # Nonlinear Disturbance Observer (NDO) gain: tau_d_hat = z + L * M * nu
-        self.ndo_gain = np.diag([2.2, 2.2, 2.0, 1.5, 1.5, 1.5])
+        # Calibrated bandwidth avoids 10 Hz Nyquist aliasing under shallow storm waves while rejecting steady currents cleanly
+        self.ndo_gain = np.diag([1.35, 1.35, 1.40, 1.25, 1.25, 1.25])
 
         self._cached_rho = None
         self._cached_M_rho = None
@@ -248,12 +249,14 @@ class AUVSimulationBackend:
         self._last_wp_xy = np.zeros(2, dtype=np.float64)
         self._guided_psi = 0.0
         self._prev_u_cmd_est = 0.0
+        self._u_cruise_filt = 0.0
         self._pinn_res_filt = np.zeros(6, dtype=np.float64)
         self.last_desired_heading_rad = 0.0
         self.last_cross_track_m = 0.0
         self.last_heading_err_rad = 0.0
         self.ndo_z = np.zeros(6, dtype=np.float64)
         self.tau_d_hat = np.zeros(6, dtype=np.float64)
+        self._ndo_wv_filt = np.zeros(6, dtype=np.float64)
         self.last_tau_cmd = np.zeros(6, dtype=np.float64)
         self.last_aft_rpm = 0.0
         self.last_side_fan_rpm = 0.0
@@ -438,6 +441,16 @@ class AUVSimulationBackend:
 
     MAP_BOUND_XY = 26.0
     COASTAL_ROCKS = ((5.4, -6.2, 1.45), (8.2, 7.4, 1.45), (-4.8, -10.5, 1.55), (-7.2, 5.8, 1.45), (2.8, 13.2, 1.45))
+    NORMAL_ROCKS = ((8.8, -5.5, 1.8), (-7.5, 7.2, 1.8), (4.2, 12.0, 1.7), (-9.5, -6.5, 1.8))
+    DEEP_ROCKS = ((7.5, 0.0, 2.0), (-5.2, 6.8, 2.0), (-6.8, -6.4, 2.0), (2.4, -10.2, 1.8), (10.5, 8.5, 2.0))
+
+    def _get_active_obstacles(self, z_m: float) -> tuple[tuple[float, float, float], ...]:
+        """Return active seabed obstacle landmarks matching the scene depth envelope and cruise depth."""
+        if self.seabed_depth_m <= 18.0:
+            return self.COASTAL_ROCKS
+        if self.seabed_depth_m <= 95.0:
+            return self.NORMAL_ROCKS if z_m >= (self.seabed_depth_m - 12.0) else ()
+        return self.DEEP_ROCKS if z_m >= (self.seabed_depth_m - 14.0) else ()
 
     @classmethod
     def _generate_path_waypoints(cls, path_mode: str, anchor_x: float, anchor_y: float, depth_z: float) -> list[list[float]]:
@@ -467,13 +480,47 @@ class AUVSimulationBackend:
             ]
         return []
 
-    def _plan_path_sequence(self, raw_wps: list[list[float]]) -> list[list[float]]:
+    def _segment_detours(self, p0: list[float], p1: list[float]) -> list[list[float]]:
+        """Return ordered smooth detour nodes around any obstacle encroaching on segment p0 -> p1."""
+        obstacles = self._get_active_obstacles(0.5 * (p0[2] + p1[2]))
+        if not obstacles:
+            return []
+        vx, vy = p1[0] - p0[0], p1[1] - p0[1]
+        seg_sq = vx * vx + vy * vy
+        if seg_sq < 1.0:
+            return []
+        seg_len = float(np.sqrt(seg_sq))
+        nx_perp, ny_perp = -vy / seg_len, vx / seg_len
+        hits: list[tuple[float, list[float]]] = []
+        for rx, ry, rad in obstacles:
+            t = float(np.clip(((rx - p0[0]) * vx + (ry - p0[1]) * vy) / seg_sq, 0.0, 1.0))
+            cx_seg, cy_seg = p0[0] + t * vx, p0[1] + t * vy
+            dx, dy = cx_seg - rx, cy_seg - ry
+            dist = float(np.hypot(dx, dy))
+            clr = rad + 2.15
+            if 0.03 < t < 0.97 and dist < clr:
+                if dist > 0.12:
+                    ux, uy = dx / dist, dy / dist
+                else:
+                    side = 1.0 if ((rx - p0[0]) * ny_perp - (ry - p0[1]) * nx_perp) <= 0.0 else -1.0
+                    ux, uy = side * nx_perp, side * ny_perp
+                det_x = float(np.clip(rx + (clr + 0.55) * ux, -self.MAP_BOUND_XY, self.MAP_BOUND_XY))
+                det_y = float(np.clip(ry + (clr + 0.55) * uy, -self.MAP_BOUND_XY, self.MAP_BOUND_XY))
+                hits.append((t, self.plan_safe_waypoint(det_x, det_y, 0.5 * (p0[2] + p1[2]), is_path_mode=True)))
+        hits.sort(key=lambda item: item[0])
+        return [h[1] for h in hits]
+
+    def _plan_path_sequence(self, raw_wps: list[list[float]], start_xy: tuple[float, float] | None = None) -> list[list[float]]:
         """Adjust waypoints to safe terrain clearance and insert smooth obstacle detours around seabed boulders."""
         safe_nodes = [self.plan_safe_waypoint(wp[0], wp[1], wp[2], is_path_mode=True) for wp in raw_wps]
-        if self.seabed_depth_m > 16.0 or len(safe_nodes) < 2:
+        if len(safe_nodes) < 2:
             return safe_nodes
 
         routed: list[list[float]] = []
+        if start_xy is not None:
+            entry_p0 = [float(start_xy[0]), float(start_xy[1]), safe_nodes[0][2]]
+            routed.extend(self._segment_detours(entry_p0, safe_nodes[0]))
+
         n_nodes = len(safe_nodes)
         for i in range(n_nodes):
             p0 = safe_nodes[i]
@@ -481,24 +528,7 @@ class AUVSimulationBackend:
             if i == n_nodes - 1 and self.path_mode != "patrol":
                 continue
             p1 = safe_nodes[(i + 1) % n_nodes]
-            vx, vy = p1[0] - p0[0], p1[1] - p0[1]
-            seg_sq = vx * vx + vy * vy
-            if seg_sq < 1.0:
-                continue
-            for rx, ry, rad in self.COASTAL_ROCKS:
-                t = float(np.clip(((rx - p0[0]) * vx + (ry - p0[1]) * vy) / seg_sq, 0.0, 1.0))
-                cx_seg, cy_seg = p0[0] + t * vx, p0[1] + t * vy
-                dx, dy = cx_seg - rx, cy_seg - ry
-                dist = float(np.hypot(dx, dy))
-                clr = rad + 1.35
-                if 0.08 < t < 0.92 and dist < clr:
-                    # Single smooth tangent offset around obstacle rather than zig-zagging
-                    nx_perp, ny_perp = -vy / np.sqrt(seg_sq), vx / np.sqrt(seg_sq)
-                    side = 1.0 if ((rx - p0[0]) * ny_perp - (ry - p0[1]) * nx_perp) <= 0.0 else -1.0
-                    det_x = float(np.clip(rx + side * (clr + 0.35) * nx_perp, -self.MAP_BOUND_XY, self.MAP_BOUND_XY))
-                    det_y = float(np.clip(ry + side * (clr + 0.35) * ny_perp, -self.MAP_BOUND_XY, self.MAP_BOUND_XY))
-                    routed.append(self.plan_safe_waypoint(det_x, det_y, 0.5 * (p0[2] + p1[2]), is_path_mode=True))
-                    break
+            routed.extend(self._segment_detours(p0, p1))
         return routed
 
     def evaluate_seabed_depth(self, n: float, e: float) -> float:
@@ -522,20 +552,18 @@ class AUVSimulationBackend:
         return float(min_z), float(max_z)
 
     def plan_safe_waypoint(self, n: float, e: float, z: float, is_path_mode: bool = False) -> list[float]:
-        """Validate/adjust waypoint depth & reef rock clearance so AUV never scrapes seabed or collides."""
+        """Validate/adjust waypoint depth & obstacle rock clearance so AUV never scrapes seabed or collides."""
         nx, ny, nz = float(n), float(e), float(z)
-        # Coastal reef column clearance in shallow zones (mirrors Coastal_Reef_Rocks Unity positions)
-        if self.seabed_depth_m <= 16.0:
-            coastal_rocks = [(5.4, -6.2, 1.45), (8.2, 7.4, 1.45), (-4.8, -10.5, 1.55), (-7.2, 5.8, 1.45), (2.8, 13.2, 1.45)]
-            for rx, ry, rad in coastal_rocks:
-                dx, dy = nx - rx, ny - ry
-                d_r = float(np.hypot(dx, dy))
-                if d_r < rad + 1.15:
-                    push = rad + 1.25
-                    ang = float(np.arctan2(dy, dx)) if d_r > 1e-3 else 0.0
-                    nx = rx + push * float(np.cos(ang))
-                    ny = ry + push * float(np.sin(ang))
-                    self.waypoint_clamped_safe = True
+        obstacles = self._get_active_obstacles(nz)
+        for rx, ry, rad in obstacles:
+            dx, dy = nx - rx, ny - ry
+            d_r = float(np.hypot(dx, dy))
+            if d_r < rad + 1.15:
+                push = rad + 1.25
+                ang = float(np.arctan2(dy, dx)) if d_r > 1e-3 else 0.0
+                nx = rx + push * float(np.cos(ang))
+                ny = ry + push * float(np.sin(ang))
+                self.waypoint_clamped_safe = True
 
         min_z, max_z = self.get_safe_depth_bounds(nx, ny, enforce_surface_margin=is_path_mode)
         if is_path_mode and nz > max_z - 0.10:
@@ -626,7 +654,7 @@ class AUVSimulationBackend:
                 raw_wps = self._generate_path_waypoints(
                     active_p_mode, float(self._path_anchor_xy[0]), float(self._path_anchor_xy[1]), ref_z
                 )
-                self.path_waypoints = self._plan_path_sequence(raw_wps)
+                self.path_waypoints = self._plan_path_sequence(raw_wps, start_xy=(float(self.current_x[0]), float(self.current_x[1])))
                 if self.path_waypoints:
                     idx = min(self.path_wp_idx, len(self.path_waypoints) - 1)
                     self.path_wp_idx = idx
@@ -735,7 +763,7 @@ class AUVSimulationBackend:
                 seg_len = float(np.hypot(seg_dx, seg_dy))
                 dist_wp_2d = float(np.hypot(wp_cur[0] - eta[0], wp_cur[1] - eta[1]))
                 is_last_survey = (self.path_mode == "survey" and idx == n_wps - 1)
-                switch_radius = 1.15 if is_last_survey else (min(3.2, 0.35 * seg_len) if seg_len > 4.0 else 2.0)
+                switch_radius = 1.15 if is_last_survey else (min(2.4, 0.28 * seg_len) if seg_len > 4.0 else 1.65)
                 if dist_wp_2d < switch_radius and abs(wp_cur[2] - eta[2]) < 1.8:
                     if is_last_survey:
                         self.path_completed = True
@@ -958,10 +986,17 @@ class AUVSimulationBackend:
                     else:
                         self._capture_dwell_s = max(0.0, self._capture_dwell_s - 0.5 * self.dt)
 
+            self._ndo_wv_filt = 0.06 * self.tau_d_hat + 0.94 * self._ndo_wv_filt
+            wv_ned_x = c_ps * self._ndo_wv_filt[0] - s_ps * self._ndo_wv_filt[1]
+            wv_ned_y = s_ps * self._ndo_wv_filt[0] + c_ps * self._ndo_wv_filt[1]
+            wv_lat_abs = abs(float(self._ndo_wv_filt[1]))
+            wv_hi = (0.65 if in_transit else 0.85) * lat_cap
+            wv_lo = 0.45 * lat_cap
+
             if in_transit:
                 delta = float(np.clip(0.85 * dist_xy, 2.5, 5.5))
                 along_overshoot = float(-err_pos[0] * np.cos(alpha_k) - err_pos[1] * np.sin(alpha_k))
-                if self.path_mode == "waypoint" and along_overshoot > -0.25:
+                if (self.path_mode == "waypoint" and along_overshoot > -0.25) or along_overshoot > 0.35:
                     # Vehicle is past or abeam of waypoint endpoint: steer bearing directly back to target
                     psi_los = float(np.arctan2(err_pos[1], err_pos[0]))
                     self._los_y_int = 0.0
@@ -970,9 +1005,9 @@ class AUVSimulationBackend:
                         np.clip(self._los_y_int + y_e * self.dt * (delta / max(np.hypot(delta, y_e), 1e-3)), -5.0, 5.0)
                     )
                     psi_los = alpha_k + float(np.arctan(-(y_e + 0.14 * self._los_y_int) / delta))
-                if abs(self.tau_d_hat[1]) > 0.4 * lat_cap:
-                    req_x = err_pos[0] * 18.0 - tau_d_ned_x
-                    req_y = err_pos[1] * 18.0 - tau_d_ned_y
+                if wv_lat_abs > wv_hi or (self.weathervaning_active and wv_lat_abs > wv_lo):
+                    req_x = err_pos[0] * 18.0 - wv_ned_x
+                    req_y = err_pos[1] * 18.0 - wv_ned_y
                     if np.hypot(req_x, req_y) > 1.0:
                         psi_los = float(np.arctan2(req_y, req_x))
                         self.weathervaning_active = True
@@ -983,18 +1018,24 @@ class AUVSimulationBackend:
                 max_yaw_step = np.radians(28.0 if self.path_mode in ("patrol", "survey") else 32.0) * self.dt
                 self._guided_psi = float(((self._guided_psi + np.clip(yaw_step, -max_yaw_step, max_yaw_step) + np.pi) % (2.0 * np.pi)) - np.pi)
                 guided_target[5] = self._guided_psi
-            elif abs(self.tau_d_hat[1]) > 0.85 * lat_cap:
-                req_x = err_pos[0] * 18.0 - tau_d_ned_x
-                req_y = err_pos[1] * 18.0 - tau_d_ned_y
+            elif (wv_lat_abs > 0.85 * lat_cap and dist_xy > 0.55) or (self.weathervaning_active and wv_lat_abs > 0.55 * lat_cap and dist_xy > 0.30):
+                # Smoothly weathervane nose into strong sustained cross-current without instantaneous 100+ deg snapping
+                req_x = err_pos[0] * 18.0 - wv_ned_x
+                req_y = err_pos[1] * 18.0 - wv_ned_y
+                psi_des = float(self._guided_psi)
                 if np.hypot(req_x, req_y) > 1.0:
-                    guided_target[5] = float(np.arctan2(req_y, req_x))
+                    psi_des = float(np.arctan2(req_y, req_x))
                     self.weathervaning_active = True
-                self._guided_psi = guided_target[5]
+                yaw_step = float(((psi_des - self._guided_psi + np.pi) % (2.0 * np.pi)) - np.pi)
+                max_yaw_step = np.radians(32.0) * self.dt
+                self._guided_psi = float(((self._guided_psi + np.clip(yaw_step, -max_yaw_step, max_yaw_step) + np.pi) % (2.0 * np.pi)) - np.pi)
+                guided_target[5] = self._guided_psi
             else:
                 self.weathervaning_active = False
-                blend = 0.0 if self.mission_state in ("CAPTURE", "HOLD") else float(np.clip((dist_xy - 0.8) / 1.4, 0.0, 1.0))
-                dpsi = float(((self._guided_psi - self.target_state[5] + np.pi) % (2.0 * np.pi)) - np.pi)
-                guided_target[5] = float(((self.target_state[5] + blend * dpsi + np.pi) % (2.0 * np.pi)) - np.pi)
+                yaw_step = float(((self.target_state[5] - self._guided_psi + np.pi) % (2.0 * np.pi)) - np.pi)
+                max_yaw_step = np.radians(34.0) * self.dt
+                self._guided_psi = float(((self._guided_psi + np.clip(yaw_step, -max_yaw_step, max_yaw_step) + np.pi) % (2.0 * np.pi)) - np.pi)
+                guided_target[5] = self._guided_psi
 
             err_eta = guided_target[0:6] - eta
             err_eta[3:6] = (err_eta[3:6] + np.pi) % (2.0 * np.pi) - np.pi
@@ -1031,44 +1072,50 @@ class AUVSimulationBackend:
                 ], dtype=np.float64)
             else:
                 self._vertical_blend_pitch = float(eta[4])
+                pos_smooth = np.tanh(err_body) * np.minimum(np.abs(err_body), 2.0)
+                pos_smooth[3:6] = np.tanh(err_body[3:6] * 2.0)
+                kp_eff = np.array([1.25, 1.35, 1.45, 3.2, 3.2, 3.0], dtype=np.float64)
+                kd_eff = np.array([3.2, 3.2, 4.2, 3.2, 3.6, 3.4], dtype=np.float64)
+                nu_dot_hold = kp_eff * pos_smooth - kd_eff * nu
+                nu_dot_hold[2] = 4.2 * (1.30 * float(np.tanh(0.30 * err_body[2])) - nu[2])
+                if abs(eta[4]) > np.radians(55.0):
+                    rot_lvl = fossen.quat_attitude_error_body(self.q_bn, fossen.euler_to_quat(0.0, 0.0, float(guided_target[5])))
+                    nu_dot_hold[3:6] = 4.6 * np.tanh(rot_lvl * 2.2) - np.array([3.8, 4.0, 3.4]) * nu[3:6]
+
                 if in_transit:
                     cos_raw = float(np.cos(err_eta[5]))
                     heading_cos = max(0.0, cos_raw)
-                    cos_factor = max(0.32, heading_cos) if cos_raw >= 0.0 else 0.0
+                    cos_factor = max(0.32, heading_cos) if cos_raw >= 0.0 else max(0.0, 0.32 * (1.0 + cos_raw))
                     if self.path_mode in ("patrol", "survey"):
-                        u_cruise = min(1.65, max(0.75, 0.62 * dist_xy)) * (max(0.28, heading_cos) if cos_raw >= 0.0 else 0.0)
+                        u_target = min(1.65, max(0.75, 0.62 * dist_xy)) * (max(0.28, heading_cos) if cos_raw >= 0.0 else 0.0)
                     else:
-                        # Physics braking envelope + avoid surging past waypoint when weathervaning
                         u_brake = float(np.sqrt(2.0 * 0.56 * max(dist_xy - 0.25, 0.0)))
                         u_mag = min(2.25, u_brake, 0.80 * dist_xy)
                         if self.weathervaning_active and err_body[0] < -0.15:
-                            u_cruise = -min(0.65, 0.55 * abs(float(err_body[0])))
+                            u_target = -min(0.65, 0.55 * abs(float(err_body[0])))
                         else:
-                            u_cruise = u_mag * cos_factor
-                    nu_dot_ref = np.zeros(6, dtype=np.float64)
-                    nu_dot_ref[0] = 2.6 * (u_cruise - nu[0])
-                    nu_dot_ref[1] = 1.35 * float(np.tanh(err_body[1])) - 3.4 * nu[1]
-                    nu_dot_ref[2] = 4.2 * (1.30 * float(np.tanh(0.30 * err_body[2])) - nu[2])
+                            u_target = u_mag * cos_factor
+                    self._u_cruise_filt += float(np.clip(u_target - self._u_cruise_filt, -2.4 * self.dt, 2.4 * self.dt))
+                    u_cruise = self._u_cruise_filt
+                    nu_dot_transit = np.zeros(6, dtype=np.float64)
+                    nu_dot_transit[0] = 2.6 * (u_cruise - nu[0])
+                    nu_dot_transit[1] = 1.35 * float(np.tanh(err_body[1])) - 3.4 * nu[1]
+                    nu_dot_transit[2] = 4.2 * (1.30 * float(np.tanh(0.30 * err_body[2])) - nu[2])
                     if abs(eta[4]) > np.radians(55.0):
                         rot_lvl = fossen.quat_attitude_error_body(self.q_bn, fossen.euler_to_quat(0.0, 0.0, float(guided_target[5])))
-                        nu_dot_ref[3] = 5.0 * float(np.tanh(rot_lvl[0] * 2.2)) - 4.2 * nu[3]
-                        nu_dot_ref[4] = 5.4 * float(np.tanh(rot_lvl[1] * 2.2)) - 4.4 * nu[4]
-                        nu_dot_ref[5] = 3.2 * float(np.tanh(rot_lvl[2] * 2.0)) - 3.4 * nu[5]
+                        nu_dot_transit[3] = 5.0 * float(np.tanh(rot_lvl[0] * 2.2)) - 4.2 * nu[3]
+                        nu_dot_transit[4] = 5.4 * float(np.tanh(rot_lvl[1] * 2.2)) - 4.4 * nu[4]
+                        nu_dot_transit[5] = 3.2 * float(np.tanh(rot_lvl[2] * 2.0)) - 3.4 * nu[5]
                     else:
-                        nu_dot_ref[3] = 7.5 * (-eta[3]) - 4.8 * nu[3]
-                        nu_dot_ref[4] = 8.5 * (-eta[4]) - 5.2 * nu[4]
-                        nu_dot_ref[5] = 2.6 * float(np.tanh(err_eta[5] * 1.7)) - 3.4 * nu[5]
+                        nu_dot_transit[3] = 7.5 * (-eta[3]) - 4.8 * nu[3]
+                        nu_dot_transit[4] = 8.5 * (-eta[4]) - 5.2 * nu[4]
+                        nu_dot_transit[5] = 2.6 * float(np.tanh(err_eta[5] * 1.7)) - 3.4 * nu[5]
+                    # C0 continuous blend across transit entry [1.25..2.50 m] removes abrupt recovery braking walls
+                    t_blend = 1.0 if self.path_mode in ("patrol", "survey") else float(np.clip((dist_xy - 1.25) / 1.25, 0.0, 1.0))
+                    nu_dot_ref = (1.0 - t_blend) * nu_dot_hold + t_blend * nu_dot_transit
                 else:
-                    pos_smooth = np.tanh(err_body) * np.minimum(np.abs(err_body), 2.0)
-                    pos_smooth[3:6] = np.tanh(err_body[3:6] * 2.0)
-                    kp_eff = np.array([1.25, 1.35, 1.45, 3.2, 3.2, 3.0], dtype=np.float64)
-                    kd_eff = np.array([3.2, 3.2, 4.2, 3.2, 3.6, 3.4], dtype=np.float64)
-                    nu_dot_ref = kp_eff * pos_smooth - kd_eff * nu
-                    # Smooth C-infinity vertical curve across both gentle trim & large climbs/dives (no 2.0m shock)
-                    nu_dot_ref[2] = 4.2 * (1.30 * float(np.tanh(0.30 * err_body[2])) - nu[2])
-                    if abs(eta[4]) > np.radians(55.0):
-                        rot_lvl = fossen.quat_attitude_error_body(self.q_bn, fossen.euler_to_quat(0.0, 0.0, float(guided_target[5])))
-                        nu_dot_ref[3:6] = 4.6 * np.tanh(rot_lvl * 2.2) - np.array([3.8, 4.0, 3.4]) * nu[3:6]
+                    self._u_cruise_filt = float(nu[0])
+                    nu_dot_ref = nu_dot_hold
 
         if self.vertical_sonar_mode or abs(eta[4]) > np.radians(45.0):
             vbs_target = 0.0
@@ -1178,7 +1225,12 @@ class AUVSimulationBackend:
         model_rhs = tau_cmd + self.tau_d_hat - c_vec + d_vec - g_vec
         z_dot = -self.ndo_gain @ model_rhs
         self.ndo_z += z_dot * self.dt
-        self.tau_d_hat = np.clip(self.ndo_z + self.ndo_gain @ (M_rho @ nu), -150.0, 150.0)
+        lm_nu = self.ndo_gain @ (M_rho @ nu)
+        raw_clamped = np.clip(self.ndo_z + lm_nu, -150.0, 150.0)
+        # Anti-windup back-calculation prevents integral windup behind +-150 N saturation
+        self.ndo_z = raw_clamped - lm_nu
+        # Smooth 10 Hz wave-crest Nyquist aliasing while tracking sustained currents in ~0.4 s
+        self.tau_d_hat = 0.42 * raw_clamped + 0.58 * self.tau_d_hat
 
     def _plant_derivatives(
         self,

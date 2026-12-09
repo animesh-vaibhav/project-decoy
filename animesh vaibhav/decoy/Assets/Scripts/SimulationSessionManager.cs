@@ -208,10 +208,11 @@ public class SimulationSessionManager : MonoBehaviour
         if (sceneName == "CoastalShowcase")
         {
             if (cam != null) { cam.backgroundColor = new Color(0.08f, 0.48f, 0.62f); cam.clearFlags = CameraClearFlags.SolidColor; }
-            RenderSettings.ambientSkyColor = new Color(0.28f, 0.64f, 0.76f);
-            RenderSettings.ambientEquatorColor = new Color(0.14f, 0.44f, 0.56f);
+            RenderSettings.ambientSkyColor = new Color(0.32f, 0.68f, 0.80f);
+            RenderSettings.ambientEquatorColor = new Color(0.18f, 0.48f, 0.60f);
+            RenderSettings.ambientGroundColor = new Color(0.22f, 0.42f, 0.44f);
             RenderSettings.fogColor = new Color(0.06f, 0.38f, 0.50f);
-            RenderSettings.fogDensity = 0.012f;
+            RenderSettings.fogDensity = 0.0115f;
             GameObject dirLightObj = GameObject.Find("Directional Light");
             if (dirLightObj != null && dirLightObj.TryGetComponent<Light>(out Light dl) && dl.intensity > 1.35f) dl.intensity = 1.25f;
             telemetryClient.SetSceneBoundaries(11f, false);
@@ -222,17 +223,17 @@ public class SimulationSessionManager : MonoBehaviour
         }
         else if (sceneName == "DeepUnderwater")
         {
-            if (cam != null) { cam.backgroundColor = new Color(0.022f, 0.088f, 0.165f); cam.clearFlags = CameraClearFlags.SolidColor; }
-            RenderSettings.ambientSkyColor = new Color(0.22f, 0.40f, 0.56f);
-            RenderSettings.ambientEquatorColor = new Color(0.09f, 0.22f, 0.34f);
-            RenderSettings.ambientGroundColor = new Color(0.04f, 0.09f, 0.14f);
-            RenderSettings.fogColor = new Color(0.018f, 0.076f, 0.145f);
-            RenderSettings.fogDensity = 0.0105f;
+            if (cam != null) { cam.backgroundColor = new Color(0.020f, 0.082f, 0.155f); cam.clearFlags = CameraClearFlags.SolidColor; }
+            RenderSettings.ambientSkyColor = new Color(0.20f, 0.38f, 0.54f);
+            RenderSettings.ambientEquatorColor = new Color(0.10f, 0.24f, 0.36f);
+            RenderSettings.ambientGroundColor = new Color(0.05f, 0.11f, 0.18f);
+            RenderSettings.fogColor = new Color(0.016f, 0.068f, 0.135f);
+            RenderSettings.fogDensity = 0.0102f;
             GameObject dirLightObj = GameObject.Find("Directional Light");
             if (dirLightObj != null && dirLightObj.TryGetComponent<Light>(out Light dl))
             {
-                dl.color = new Color(0.32f, 0.54f, 0.74f);
-                if (dl.intensity < 0.65f) dl.intensity = 0.65f;
+                dl.color = new Color(0.35f, 0.58f, 0.78f);
+                if (dl.intensity < 0.72f) dl.intensity = 0.72f;
             }
             telemetryClient.SetSceneBoundaries(120f, false);
             telemetryClient.SyncDepthForSceneSwitch(110f, 0.55f, 118.5f);
@@ -261,13 +262,13 @@ public class SimulationSessionManager : MonoBehaviour
         else // SampleScene (Normal / Open Ocean)
         {
             if (cam != null) { cam.backgroundColor = new Color(0.032f, 0.19f, 0.32f); cam.clearFlags = CameraClearFlags.SolidColor; }
-            RenderSettings.ambientSkyColor = new Color(0.28f, 0.54f, 0.68f);
-            RenderSettings.ambientEquatorColor = new Color(0.11f, 0.30f, 0.42f);
-            RenderSettings.ambientGroundColor = new Color(0.04f, 0.12f, 0.20f);
+            RenderSettings.ambientSkyColor = new Color(0.34f, 0.60f, 0.74f);
+            RenderSettings.ambientEquatorColor = new Color(0.15f, 0.34f, 0.46f);
+            RenderSettings.ambientGroundColor = new Color(0.07f, 0.16f, 0.24f);
             RenderSettings.fogColor = new Color(0.028f, 0.17f, 0.28f);
-            RenderSettings.fogDensity = 0.0095f;
+            RenderSettings.fogDensity = 0.0085f;
             telemetryClient.SetSceneBoundaries(75f, false);
-            telemetryClient.SyncDepthForSceneSwitch(50f, 0.55f, 73.5f);
+            telemetryClient.SyncDepthForSceneSwitch(63.5f, 0.55f, 73.5f);
             if (visualRig != null) visualRig.SetInspectionIsolation(false);
             EnsureNormalSeaLife();
             InspectZone(-1);
