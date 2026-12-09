@@ -4,7 +4,7 @@
         <!-- HEADER: Title, Connection, Envelope, Rate, Action Bar -->
         <ui:VisualElement name="top-bar" class="top-bar" picking-mode="Position">
             <ui:VisualElement class="top-left" picking-mode="Ignore">
-                <ui:Label text="MARINE DIGITAL TWIN V3.9" class="app-title" />
+                <ui:Label text="MARINE DIGITAL TWIN V4.0" class="app-title" />
                 <ui:Label name="lbl-status" text="WAITING (UDP 5006)" class="status-pill" />
                 <ui:Label name="lbl-envelope" text="NOMINAL" class="status-pill status-pill--connected" style="margin-left: 6px;" />
                 <ui:Label name="lbl-rate" text="-- Hz | -- ms" class="status-pill status-pill--muted" style="margin-left: 6px;" />
@@ -351,7 +351,7 @@
                             <ui:Button name="btn-zone-clr" text="CLR" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-zone-0" text="1:BOW" class="hud-btn" />
                             <ui:Button name="btn-zone-1" text="2:VBS/DVL" class="hud-btn" />
-                            <ui:Button name="btn-zone-2" text="3:4-FANS" class="hud-btn" />
+                            <ui:Button name="btn-zone-2" text="3:8-FANS" class="hud-btn" />
                             <ui:Button name="btn-zone-3" text="4:PCM/IMU" class="hud-btn" />
                             <ui:Button name="btn-zone-4" text="5:X-FINS" class="hud-btn" />
                             <ui:Button name="btn-zone-5" text="6:PROP" class="hud-btn" />
@@ -370,10 +370,21 @@
                             <ui:Button name="btn-light-bow" text="BOW SPOT: ON" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-light-int" text="INTERIOR: ON" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-light-under" text="UNDERSIDE: ON" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-light-search" text="SEARCH: OFF" class="hud-btn" />
+                            <ui:Button name="btn-lpreset-stealth" text="STEALTH" class="hud-btn" />
+                            <ui:Button name="btn-lpreset-explore" text="EXPLORE" class="hud-btn hud-btn--active" />
+                            <ui:Button name="btn-lpreset-inspect" text="INSPECT" class="hud-btn" />
                             <ui:Button name="btn-toggle-dvl" text="DVL: ON" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-toggle-ukf" text="UKF: ON" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-toggle-raw" text="RAW POSE" class="hud-btn hud-btn--active" />
                             <ui:Button name="btn-quality-tier" text="QUAL: LOW" class="hud-btn hud-btn--active" />
+                        </ui:VisualElement>
+                        <ui:VisualElement class="slider-row">
+                            <ui:VisualElement class="slider-header">
+                                <ui:Label text="Lighting Intensity [0.2..2.0]" class="slider-name" />
+                                <ui:Label name="val-light-int" text="1.00 x" class="slider-val" />
+                            </ui:VisualElement>
+                            <ui:Slider name="sld-light-int" low-value="0.2" high-value="2.0" value="1.0" class="hud-slider" />
                         </ui:VisualElement>
                         <ui:VisualElement class="slider-row">
                             <ui:VisualElement class="slider-header">
@@ -406,14 +417,14 @@
                     <ui:Label name="t-att" text="0,0,0 | 0,0,0 d/s" class="telem-val" />
                 </ui:VisualElement>
 
-                <ui:Label text="PROPULSION (5-UNIT) &amp; NDO" class="section-header" />
+                <ui:Label text="PROPULSION (9-UNIT: AFT + 8 FANS) &amp; NDO" class="section-header" />
                 <ui:VisualElement class="telem-row">
                     <ui:Label text="Aft Prop | Sat" class="telem-key" />
                     <ui:Label name="t-rpm" text="0 RPM | 0%" class="telem-val telem-val--accent" />
                 </ui:VisualElement>
                 <ui:VisualElement class="telem-row">
-                    <ui:Label text="4 Fans (PF/PA/SF/SA)" class="telem-key" />
-                    <ui:Label name="t-fans4" text="0/0/0/0 RPM" class="telem-val" />
+                    <ui:Label text="Fans (4H | 4V)" class="telem-key" />
+                    <ui:Label name="t-fans4" text="0/0/0/0 | 0/0/0/0" class="telem-val" />
                 </ui:VisualElement>
                 <ui:VisualElement class="telem-row">
                     <ui:Label text="VBS | Thrust (X,Y,Z)" class="telem-key" />

@@ -37,6 +37,8 @@ public class AUVDashboardController : MonoBehaviour
     private bool bowLightOn = true;
     private bool intLightOn = true;
     private bool underLightOn = true;
+    private bool searchLightOn = false;
+    private float lightIntensityScale = 1.0f;
     private AUVVisualRig.VisualVariant currentVariant = AUVVisualRig.VisualVariant.EnhancedRestored;
 
     private Label lblStatus, lblEnvelope, lblRate, lblInputDevice, lblZoneDesc, valSonarTelem;
@@ -52,7 +54,10 @@ public class AUVDashboardController : MonoBehaviour
     private Button btnGuidPos, btnGuidVel, btnGuidAtt, btnGuidMan;
     private Button btnPathWp, btnPathPatrol, btnPathSurvey, btnActCfg;
     private Button btnRstPose, btnRstSurface, btnRstAtt, btnRstStop;
-    private Button btnLightBow, btnLightInt, btnLightUnder;
+    private Button btnLightBow, btnLightInt, btnLightUnder, btnLightSearch;
+    private Button btnLpresetStealth, btnLpresetExplore, btnLpresetInspect;
+    private Slider sldLightInt;
+    private Label valLightInt;
     private VisualElement panePosSliders, paneVelSliders, paneAttSliders, paneManualSliders;
 
     private Slider sldTargetX, sldTargetY, sldTargetZ, sldVelX, sldVelY, sldVelZ;
@@ -218,6 +223,12 @@ public class AUVDashboardController : MonoBehaviour
         btnLightBow = root.Q<Button>("btn-light-bow");
         btnLightInt = root.Q<Button>("btn-light-int");
         btnLightUnder = root.Q<Button>("btn-light-under");
+        btnLightSearch = root.Q<Button>("btn-light-search");
+        btnLpresetStealth = root.Q<Button>("btn-lpreset-stealth");
+        btnLpresetExplore = root.Q<Button>("btn-lpreset-explore");
+        btnLpresetInspect = root.Q<Button>("btn-lpreset-inspect");
+        sldLightInt = root.Q<Slider>("sld-light-int");
+        valLightInt = root.Q<Label>("val-light-int");
         panePosSliders = root.Q<VisualElement>("pane-pos-sliders");
         paneVelSliders = root.Q<VisualElement>("pane-vel-sliders");
         paneAttSliders = root.Q<VisualElement>("pane-att-sliders");
@@ -428,6 +439,16 @@ public class AUVDashboardController : MonoBehaviour
         if (btnLightBow != null) btnLightBow.clicked += () => ToggleLightSwitch(0);
         if (btnLightInt != null) btnLightInt.clicked += () => ToggleLightSwitch(1);
         if (btnLightUnder != null) btnLightUnder.clicked += () => ToggleLightSwitch(2);
+        if (btnLightSearch != null) btnLightSearch.clicked += () => ToggleLightSwitch(3);
+        if (btnLpresetStealth != null) btnLpresetStealth.clicked += () => ApplyLightingPreset(false, false, false, false, 0.3f);
+        if (btnLpresetExplore != null) btnLpresetExplore.clicked += () => ApplyLightingPreset(true, true, true, true, 1.15f);
+        if (btnLpresetInspect != null) btnLpresetInspect.clicked += () => ApplyLightingPreset(false, true, false, false, 1.35f);
+        RegisterSlider(sldLightInt, v =>
+        {
+            lightIntensityScale = Mathf.Clamp(v, 0.2f, 2.0f);
+            if (valLightInt != null) valLightInt.text = $"{lightIntensityScale:F2} x";
+            if (visualRig != null) visualRig.SetLightingToggles(bowLightOn, intLightOn, underLightOn, searchLightOn, lightIntensityScale);
+        });
 
         if (btnAttLevel != null) btnAttLevel.clicked += () => SetAttitudePreset(0f, 0f, sldAttYaw != null ? sldAttYaw.value : 0f);
         if (btnAttZero != null) btnAttZero.clicked += () => SetAttitudePreset(0f, 0f, 0f);
@@ -612,11 +633,30 @@ public class AUVDashboardController : MonoBehaviour
         if (lightIdx == 0) bowLightOn = !bowLightOn;
         else if (lightIdx == 1) intLightOn = !intLightOn;
         else if (lightIdx == 2) underLightOn = !underLightOn;
+        else if (lightIdx == 3) searchLightOn = !searchLightOn;
 
-        if (visualRig != null) visualRig.SetLightingToggles(bowLightOn, intLightOn, underLightOn);
+        SyncLightingUi();
+    }
+
+    private void ApplyLightingPreset(bool bow, bool interior, bool under, bool search, float scale)
+    {
+        bowLightOn = bow;
+        intLightOn = interior;
+        underLightOn = under;
+        searchLightOn = search;
+        lightIntensityScale = Mathf.Clamp(scale, 0.2f, 2.0f);
+        if (sldLightInt != null) sldLightInt.SetValueWithoutNotify(lightIntensityScale);
+        SyncLightingUi();
+    }
+
+    private void SyncLightingUi()
+    {
+        if (visualRig != null) visualRig.SetLightingToggles(bowLightOn, intLightOn, underLightOn, searchLightOn, lightIntensityScale);
         if (btnLightBow != null) { btnLightBow.text = bowLightOn ? "BOW SPOT: ON" : "BOW SPOT: OFF"; SetButtonActive(btnLightBow, bowLightOn); }
         if (btnLightInt != null) { btnLightInt.text = intLightOn ? "INTERIOR: ON" : "INTERIOR: OFF"; SetButtonActive(btnLightInt, intLightOn); }
         if (btnLightUnder != null) { btnLightUnder.text = underLightOn ? "UNDERSIDE: ON" : "UNDERSIDE: OFF"; SetButtonActive(btnLightUnder, underLightOn); }
+        if (btnLightSearch != null) { btnLightSearch.text = searchLightOn ? "SEARCH: ON" : "SEARCH: OFF"; SetButtonActive(btnLightSearch, searchLightOn); }
+        if (valLightInt != null) valLightInt.text = $"{lightIntensityScale:F2} x";
     }
 
     private void SetAttitudePreset(float rDeg, float pDeg, float yDeg)
@@ -1047,8 +1087,14 @@ public class AUVDashboardController : MonoBehaviour
                 lblEnvelope.text = "SEABED CONTACT";
             else if (snap.surfaceContact)
                 lblEnvelope.text = "SURFACE FLOAT";
+            else if (snap.paused)
+                lblEnvelope.text = "PAUSED";
+            else if (exceeded)
+                lblEnvelope.text = "EXCEEDED";
+            else if (weathervane)
+                lblEnvelope.text = "WEATHERVANE";
             else
-                lblEnvelope.text = snap.paused ? "PAUSED" : (exceeded ? "EXCEEDED" : (weathervane ? "WEATHERVANE" : "NOMINAL"));
+                lblEnvelope.text = string.IsNullOrEmpty(snap.missionState) ? "NOMINAL" : snap.missionState;
             lblEnvelope.EnableInClassList("status-pill--connected", !exceeded && !snap.paused && !snap.seabedContact);
         }
 
@@ -1087,7 +1133,7 @@ public class AUVDashboardController : MonoBehaviour
         if (tFans4 != null)
         {
             tFans4.text = snap.actuatorConfig == "8fan"
-                ? $"H:{snap.sideFanRpms.x:F0}/{snap.sideFanRpms.y:F0} V:{snap.vertFanRpms.x:F0}/{snap.vertFanRpms.y:F0}"
+                ? $"H:{snap.sideFanRpms.x:F0}/{snap.sideFanRpms.y:F0}/{snap.sideFanRpms.z:F0}/{snap.sideFanRpms.w:F0} V:{snap.vertFanRpms.x:F0}/{snap.vertFanRpms.y:F0}/{snap.vertFanRpms.z:F0}/{snap.vertFanRpms.w:F0}"
                 : $"{snap.sideFanRpms.x:F0}/{snap.sideFanRpms.y:F0}/{snap.sideFanRpms.z:F0}/{snap.sideFanRpms.w:F0}";
         }
         if (tThrust != null) tThrust.text = $"{snap.vbsVolumeM3 * 1000f:F2} L | {snap.thrustCmd.x:F0}/{snap.thrustCmd.y:F0}/{snap.thrustCmd.z:F0} N";

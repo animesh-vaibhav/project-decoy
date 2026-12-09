@@ -54,7 +54,7 @@ public class SimulationSessionManager : MonoBehaviour
     {
         "Zone 1 (Bow): 25 kHz DRFM acoustic transducer nose cone & dorsal strobe.",
         "Zone 2 (Control): Forward titanium VBS bladder tank (+/-5 L) & gimbaled 4-beam DVL.",
-        "Zone 3 (Lateral): 4x symmetric flush ducted fans (+/-0.42 m) delivering 140 N sway / 38.5 N*m yaw.",
+        "Zone 3 (Lateral): 8x ducted fans (4H + 4V across 4 radial bays) for 6-DOF control & stabilization.",
         "Zone 4 (Avionics): Port cutaway electronics rack, Sony PCM-D50 recorder & 6-DOF CNC IMU.",
         "Zone 5 (Stern Fins): 4x swept NACA-0012 X-stern planes with Hadamard differential mixing.",
         "Zone 6 (Propulsion): Main aft 6-blade skewed bronze rotor inside hydro Kort nozzle (+/-2200 RPM)."
@@ -63,6 +63,7 @@ public class SimulationSessionManager : MonoBehaviour
     private Transform overlayRoot;
     private LineRenderer axisNorthLine, axisEastLine, axisDownLine, velVectorLine, ndoVectorLine;
     private LineRenderer inspectRingLine;
+    private Vector3 ndoDisplayVec;
 
     private bool prePresUkfState = true;
     private bool prePresDvlState = true;
@@ -384,17 +385,19 @@ public class SimulationSessionManager : MonoBehaviour
         if (!showVec || telemetryClient == null) return;
 
         Vector3 center = transform.position;
-        axisNorthLine.SetPosition(0, center); axisNorthLine.SetPosition(1, center + Vector3.forward * 1.35f);
-        axisEastLine.SetPosition(0, center); axisEastLine.SetPosition(1, center + Vector3.right * 1.15f);
-        axisDownLine.SetPosition(0, center); axisDownLine.SetPosition(1, center + Vector3.down * 1.05f);
+        Vector3 triadOrigin = center + Vector3.up * 0.58f;
+        axisNorthLine.SetPosition(0, triadOrigin); axisNorthLine.SetPosition(1, triadOrigin + Vector3.forward * 0.58f);
+        axisEastLine.SetPosition(0, triadOrigin); axisEastLine.SetPosition(1, triadOrigin + Vector3.right * 0.52f);
+        axisDownLine.SetPosition(0, triadOrigin); axisDownLine.SetPosition(1, triadOrigin + Vector3.down * 0.36f);
 
         AUV_Telemetry_Client.TelemetrySnapshot snap = telemetryClient.GetSnapshot();
         // Body velocity (u=forward, v=right, w=down) mapped to Unity world direction
         Vector3 bodyVelUnity = transform.TransformDirection(new Vector3(snap.bodyVelocity.y, -snap.bodyVelocity.z, snap.bodyVelocity.x));
-        if (bodyVelUnity.magnitude > 0.03f)
+        if (bodyVelUnity.magnitude > 0.05f)
         {
-            velVectorLine.SetPosition(0, center);
-            velVectorLine.SetPosition(1, center + bodyVelUnity.normalized * Mathf.Clamp(bodyVelUnity.magnitude * 0.85f, 0.35f, 2.6f));
+            Vector3 vDir = bodyVelUnity.normalized;
+            velVectorLine.SetPosition(0, center + vDir * 0.34f);
+            velVectorLine.SetPosition(1, center + vDir * Mathf.Clamp(0.45f + bodyVelUnity.magnitude * 0.80f, 0.55f, 2.5f));
         }
         else
         {
@@ -402,10 +405,12 @@ public class SimulationSessionManager : MonoBehaviour
         }
 
         Vector3 ndoUnity = transform.TransformDirection(new Vector3(snap.ndoDisturbance.y, -snap.ndoDisturbance.z, snap.ndoDisturbance.x));
-        if (ndoUnity.magnitude > 1.5f)
+        ndoDisplayVec = Vector3.Lerp(ndoDisplayVec, ndoUnity, Mathf.Clamp01(Time.deltaTime * 4.5f));
+        if (ndoDisplayVec.magnitude > 5.0f)
         {
-            ndoVectorLine.SetPosition(0, center);
-            ndoVectorLine.SetPosition(1, center + ndoUnity.normalized * Mathf.Clamp(ndoUnity.magnitude * 0.025f, 0.35f, 2.4f));
+            Vector3 nDir = ndoDisplayVec.normalized;
+            ndoVectorLine.SetPosition(0, center + nDir * 0.36f);
+            ndoVectorLine.SetPosition(1, center + nDir * Mathf.Clamp(0.42f + ndoDisplayVec.magnitude * 0.022f, 0.52f, 2.2f));
         }
         else
         {

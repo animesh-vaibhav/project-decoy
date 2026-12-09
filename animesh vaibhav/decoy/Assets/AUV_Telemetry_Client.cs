@@ -54,6 +54,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
         public float pinnResidualNorm;
         public string controllerMode;
         public string guidanceMode;
+        public string missionState;
         public string pathMode;
         public string actuatorConfig;
         public float seabedDepthM;
@@ -720,6 +721,15 @@ public class AUV_Telemetry_Client : MonoBehaviour
                 pinnResidualNorm = rawPinnRes,
                 controllerMode = controllerMode,
                 guidanceMode = guidanceMode,
+                missionState = ((rawEnvelopeFlags >> 8) & 7) switch
+                {
+                    1 => "PATH_FOLLOWING",
+                    2 => "APPROACH",
+                    3 => "CAPTURE",
+                    4 => "HOLD",
+                    5 => "RECOVERY",
+                    _ => "IDLE"
+                },
                 pathMode = pathMode,
                 actuatorConfig = (rawEnvelopeFlags & 128) != 0 ? "8fan" : actuatorConfig,
                 seabedDepthM = seabedDepthM,
@@ -753,6 +763,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
         Vector3 ukfPos;
         float rpmSnapshot;
         Vector4 sideRpmsSnapshot;
+        Vector4 vertRpmsSnapshot;
         Vector4 finsSnapshot;
         float vbsVolSnapshot;
 
@@ -766,6 +777,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
             ukfPos = targetPos;
             rpmSnapshot = sample.aftRpm;
             sideRpmsSnapshot = sample.sideFanRpms;
+            vertRpmsSnapshot = Vector4.zero;
             finsSnapshot = sample.finAnglesRad;
             vbsVolSnapshot = sample.vbsVolM3;
             lock (telemetryLock)
@@ -792,6 +804,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
                 ukfPos = ukfUnityPosition;
                 rpmSnapshot = rawAftRpm;
                 sideRpmsSnapshot = rawSideFanRpms;
+                vertRpmsSnapshot = rawVertFanRpms;
                 finsSnapshot = rawFinAnglesRad;
                 vbsVolSnapshot = rawVbsVolM3;
 
@@ -844,7 +857,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
 
         if (visualRig != null)
         {
-            visualRig.SetTelemetryActuators(rpmSnapshot, sideRpmsSnapshot, finsSnapshot, vbsVolSnapshot);
+            visualRig.SetTelemetryActuators(rpmSnapshot, sideRpmsSnapshot, vertRpmsSnapshot, finsSnapshot, vbsVolSnapshot);
         }
 
         Vector3 unityWaypointPos = (pathMode != "waypoint" && rawPathWpCount > 0)

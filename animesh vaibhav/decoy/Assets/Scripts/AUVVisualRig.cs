@@ -28,6 +28,9 @@ public class AUVVisualRig : MonoBehaviour
     public bool headlightEnabled = true;
     public bool interiorLightEnabled = true;
     public bool undersideLightEnabled = true;
+    public bool searchlightEnabled = false;
+    [Range(0.2f, 2.0f)]
+    public float lightIntensityScale = 1.0f;
     [Range(0.25f, 2.0f)]
     public float bubbleIntensityScale = 1.0f;
 
@@ -39,21 +42,27 @@ public class AUVVisualRig : MonoBehaviour
     public GameObject lod1SimpleRoot;
 
     private Light dorsalStrobe;
-    private Light headlightSpot;
+    private Light headlightPortSpot;
+    private Light headlightStbdSpot;
     private Light interiorFillLight;
     private Light undersideSpotLight;
+    private Light searchSpotLight;
     private GameObject ghostReferenceRoot;
     private Renderer strobeRenderer;
     private Renderer pcbLedRenderer;
+    private Renderer interiorLedStripRenderer;
     private readonly Renderer[] fanGlowRenderers = new Renderer[4];
+    private readonly Renderer[] vertFanGlowRenderers = new Renderer[4];
     private MaterialPropertyBlock emissionMpb;
     private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
     private float cachedSeabedY = -75f;
     private bool seabedResolved = false;
 
     private Transform mainPropeller;
-    private readonly Transform[] sideImpellers = new Transform[4]; // PF, PA, SF, SA
+    private readonly Transform[] sideImpellers = new Transform[4]; // PF, PA, SF, SA (Horizontal)
+    private readonly Transform[] vertImpellers = new Transform[4]; // V_PF, V_PA, V_SF, V_SA (Vertical)
     private readonly ParticleSystem[] sideBubblePs = new ParticleSystem[4];
+    private readonly ParticleSystem[] vertBubblePs = new ParticleSystem[4];
     private readonly Transform[] finBlades = new Transform[4];
     private Transform vbsBladder;
     private Vector3 vbsBaseScale = new Vector3(0.14f, 0.14f, 0.24f);
@@ -69,6 +78,7 @@ public class AUVVisualRig : MonoBehaviour
 
     private float currentAftRpm = 0f;
     private Vector4 currentSideRpms = Vector4.zero; // PF, PA, SF, SA
+    private Vector4 currentVertRpms = Vector4.zero; // V_PF, V_PA, V_SF, V_SA
     private Vector4 currentFinAnglesRad = Vector4.zero;
     private float currentVbsVolM3 = 0f;
 
@@ -112,9 +122,12 @@ public class AUVVisualRig : MonoBehaviour
             MeshFilter shellMf = shellChk != null ? shellChk.GetComponent<MeshFilter>() : null;
             MeshRenderer shellMr = shellChk != null ? shellChk.GetComponent<MeshRenderer>() : null;
             Transform pfFan = existingEnh.Find("Side_Duct_Fans/Port_Fwd_Duct_Fan");
+            Transform vsaFan = existingEnh.Find("Side_Duct_Fans/Vert_Stbd_Aft_Fan");
+            Transform ledChan = existingEnh.Find("Outer_Hull_Structure/Interior_LED_Channel_Ring");
             bool validAssets = shellMf != null && shellMf.sharedMesh != null &&
                                shellMr != null && shellMr.sharedMaterial != null &&
-                               pfFan != null && Mathf.Abs(pfFan.localPosition.z - 0.42f) < 0.02f;
+                               pfFan != null && Mathf.Abs(pfFan.localPosition.z - 0.42f) < 0.02f &&
+                               vsaFan != null && ledChan != null;
             if (validAssets &&
                 existingEnh.Find("Zone2_VBS_Nav_Bay/Vbs_Pressure_Vessel") != null &&
                 pfFan.Find("Impeller") != null)
@@ -143,11 +156,11 @@ public class AUVVisualRig : MonoBehaviour
         matHullComposite.SetFloat("_BumpScale", 0.45f);
         matHullComposite.EnableKeyword("_NORMALMAP");
 
-        Material matTitanium = MakeLitMat(litShader, new Color(0.24f, 0.28f, 0.34f), 0.88f, 0.62f);
-        Material matVesselSilver = MakeLitMat(litShader, new Color(0.56f, 0.60f, 0.66f), 0.84f, 0.66f);
+        Material matTitanium = MakeLitMat(litShader, new Color(0.24f, 0.28f, 0.34f), 0.80f, 0.48f);
+        Material matVesselSilver = MakeLitMat(litShader, new Color(0.54f, 0.58f, 0.64f), 0.46f, 0.36f);
         Material matVbsBand = MakeLitMat(litShader, new Color(0.22f, 0.46f, 0.58f), 0.65f, 0.58f);
-        Material matDarkFrame = MakeLitMat(litShader, new Color(0.11f, 0.13f, 0.16f), 0.72f, 0.48f);
-        Material matChrome = MakeLitMat(litShader, new Color(0.76f, 0.80f, 0.85f), 0.94f, 0.84f);
+        Material matDarkFrame = MakeLitMat(litShader, new Color(0.11f, 0.13f, 0.16f), 0.64f, 0.40f);
+        Material matChrome = MakeLitMat(litShader, new Color(0.72f, 0.76f, 0.80f), 0.78f, 0.52f);
         Material matPropBronze = MakeLitMat(litShader, new Color(0.84f, 0.64f, 0.28f), 0.90f, 0.74f);
         Material matCopperWinding = MakeLitMat(litShader, new Color(0.80f, 0.42f, 0.16f), 0.92f, 0.72f);
         Material matFinAccent = MakeLitMat(litShader, new Color(0.86f, 0.40f, 0.12f), 0.35f, 0.54f);
@@ -200,6 +213,16 @@ public class AUVVisualRig : MonoBehaviour
             new Vector3(0f, 0.312f, 0.02f), Vector3.zero, new Vector3(0.062f, 0.032f, 1.32f), matTitanium);
         CreatePrimitivePart("Comms_Antenna_Mast", PrimitiveType.Cylinder, shellGroup.transform,
             new Vector3(0f, 0.42f, -0.08f), new Vector3(-12f, 0f, 0f), new Vector3(0.010f, 0.11f, 0.010f), matDarkFrame);
+        // Concealed frosted LED channel strip & bulkhead ring recessed inside upper cutaway rim
+        Material matConcealedLed = MakeLitMat(litShader, new Color(0.55f, 0.88f, 0.96f), 0.0f, 0.35f);
+        matConcealedLed.EnableKeyword("_EMISSION");
+        matConcealedLed.SetColor("_EmissionColor", new Color(0.32f, 0.64f, 0.78f));
+        GameObject ledStrip = CreatePrimitivePart("Interior_LED_Channel_Top", PrimitiveType.Cube, shellGroup.transform,
+            new Vector3(0.03f, 0.205f, 0.02f), Vector3.zero, new Vector3(0.026f, 0.014f, 1.38f), matConcealedLed);
+        interiorLedStripRenderer = ledStrip.GetComponent<Renderer>();
+        GameObject ledRing = CreateCustomMeshPart("Interior_LED_Channel_Ring", shellGroup.transform,
+            AUVMasterworkMeshes.BuildBulkheadRingMesh("Interior_LED_Channel_Ring", 0.245f, 0.258f, 0.016f, 32), matConcealedLed);
+        ledRing.transform.localPosition = new Vector3(0f, 0f, 0.255f);
 
         // 6 Machined Titanium Ring Bulkheads separating Zones 1..6
         float[] ringZ = { 0.72f, 0.25f, -0.14f, -0.58f, -0.94f, -1.14f };
@@ -261,49 +284,74 @@ public class AUVVisualRig : MonoBehaviour
         CreateHydrophonePod("Hydrophone_Port", z1.transform, -1f, matTitanium, matPropBronze);
         CreateHydrophonePod("Hydrophone_Stbd", z1.transform, 1f, matTitanium, matPropBronze);
 
+        // Quiet frosted optical indicator (no visible blinking/flashing point strobe)
         GameObject strobeObj = CreatePrimitivePart("Dorsal_Strobe", PrimitiveType.Sphere, z1.transform,
-            new Vector3(0f, 0.34f, 0.16f), Vector3.zero, Vector3.one * 0.045f, strobeMat);
+            new Vector3(0f, 0.335f, 0.16f), Vector3.zero, Vector3.one * 0.038f, strobeMat);
         strobeRenderer = strobeObj.GetComponent<Renderer>();
         GameObject strobeLightGo = new GameObject("Strobe_PointLight");
         strobeLightGo.transform.SetParent(strobeObj.transform, false);
         dorsalStrobe = strobeLightGo.AddComponent<Light>();
         dorsalStrobe.type = LightType.Point;
-        dorsalStrobe.color = new Color(0.2f, 0.92f, 1.0f);
-        dorsalStrobe.range = 4.2f;
-        dorsalStrobe.intensity = 1.6f;
+        dorsalStrobe.color = new Color(0.28f, 0.86f, 0.96f);
+        dorsalStrobe.range = 2.6f;
+        dorsalStrobe.intensity = 0.28f;
 
-        GameObject headLightGo = new GameObject("Bow_Spotlight");
-        headLightGo.transform.SetParent(z1.transform, false);
-        headLightGo.transform.localPosition = new Vector3(0f, -0.02f, 1.24f);
-        headLightGo.transform.localRotation = Quaternion.Euler(8f, 0f, 0f);
-        headlightSpot = headLightGo.AddComponent<Light>();
-        headlightSpot.type = LightType.Spot;
-        headlightSpot.color = new Color(0.68f, 0.95f, 1.0f);
-        headlightSpot.range = 32f;
-        headlightSpot.spotAngle = 46f;
-        headlightSpot.intensity = 15f;
+        // Twin Forward Exploration Headlights (Port/Stbd recessed forward housings)
+        GameObject hlPortGo = new GameObject("Bow_Headlight_Port");
+        hlPortGo.transform.SetParent(z1.transform, false);
+        hlPortGo.transform.localPosition = new Vector3(-0.14f, -0.02f, 1.22f);
+        hlPortGo.transform.localRotation = Quaternion.Euler(7f, -4f, 0f);
+        headlightPortSpot = hlPortGo.AddComponent<Light>();
+        headlightPortSpot.type = LightType.Spot;
+        headlightPortSpot.color = new Color(0.70f, 0.95f, 1.0f);
+        headlightPortSpot.range = 32f;
+        headlightPortSpot.spotAngle = 44f;
+        headlightPortSpot.intensity = 10.5f;
 
-        // Soft Port cutaway inspection fill light (restrained intensity to avoid glare hotspot)
+        GameObject hlStbdGo = new GameObject("Bow_Headlight_Stbd");
+        hlStbdGo.transform.SetParent(z1.transform, false);
+        hlStbdGo.transform.localPosition = new Vector3(0.14f, -0.02f, 1.22f);
+        hlStbdGo.transform.localRotation = Quaternion.Euler(7f, 4f, 0f);
+        headlightStbdSpot = hlStbdGo.AddComponent<Light>();
+        headlightStbdSpot.type = LightType.Spot;
+        headlightStbdSpot.color = new Color(0.70f, 0.95f, 1.0f);
+        headlightStbdSpot.range = 32f;
+        headlightStbdSpot.spotAngle = 44f;
+        headlightStbdSpot.intensity = 10.5f;
+
+        // Diffused concealed interior inspection fill light recessed inside upper cutaway lip (zero mirror glare)
         GameObject fillLightGo = new GameObject("Cutaway_Fill_Light");
         fillLightGo.transform.SetParent(enhRoot.transform, false);
-        fillLightGo.transform.localPosition = new Vector3(-0.78f, 0.22f, 0.0f);
+        fillLightGo.transform.localPosition = new Vector3(-0.04f, 0.22f, 0.0f);
         interiorFillLight = fillLightGo.AddComponent<Light>();
         interiorFillLight.type = LightType.Point;
-        interiorFillLight.color = new Color(0.94f, 0.97f, 1.0f);
-        interiorFillLight.range = 2.4f;
-        interiorFillLight.intensity = 0.68f;
+        interiorFillLight.color = new Color(0.84f, 0.94f, 0.98f);
+        interiorFillLight.range = 1.45f;
+        interiorFillLight.intensity = 0.24f;
 
-        // Ventral underside seabed / DVL inspection light
+        // Broad ventral seabed exploration floodlight
         GameObject underLightGo = new GameObject("Ventral_Seabed_Light");
         underLightGo.transform.SetParent(enhRoot.transform, false);
-        underLightGo.transform.localPosition = new Vector3(0f, -0.34f, 0.30f);
+        underLightGo.transform.localPosition = new Vector3(0f, -0.34f, 0.25f);
         underLightGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
         undersideSpotLight = underLightGo.AddComponent<Light>();
         undersideSpotLight.type = LightType.Spot;
-        undersideSpotLight.color = new Color(0.55f, 0.92f, 1.0f);
+        undersideSpotLight.color = new Color(0.55f, 0.90f, 1.0f);
         undersideSpotLight.range = 24f;
-        undersideSpotLight.spotAngle = 62f;
-        undersideSpotLight.intensity = 8.5f;
+        undersideSpotLight.spotAngle = 82f;
+        undersideSpotLight.intensity = 7.5f;
+
+        // Long-range focused exploration Searchlight (dorsal forward housing)
+        GameObject searchGo = new GameObject("Dorsal_Searchlight");
+        searchGo.transform.SetParent(enhRoot.transform, false);
+        searchGo.transform.localPosition = new Vector3(0f, 0.26f, 0.78f);
+        searchGo.transform.localRotation = Quaternion.Euler(11f, 0f, 0f);
+        searchSpotLight = searchGo.AddComponent<Light>();
+        searchSpotLight.type = LightType.Spot;
+        searchSpotLight.color = new Color(0.85f, 0.98f, 1.0f);
+        searchSpotLight.range = 42f;
+        searchSpotLight.spotAngle = 28f;
+        searchSpotLight.intensity = 15.0f;
 
         // =========================================================================
         // ZONE 2 (z = +0.28 .. +0.72): VBS PRESSURE VESSEL, BLADDER, CNC IMU & DVL
@@ -468,13 +516,37 @@ public class AUVVisualRig : MonoBehaviour
             fanGlowMat.EnableKeyword("_EMISSION");
             fanGlowMat.SetColor("_EmissionColor", Color.black);
             sideImpellers[fi] = BuildSideDuctPod(
-                fanNames[fi], sideRoot.transform, fanPositions[fi], fanRotY[fi],
+                fanNames[fi], sideRoot.transform, fanPositions[fi], new Vector3(0f, fanRotY[fi], 0f),
                 sideShroudMesh, sideBladeMesh, matDuctAlloy, matPropBronze, matChrome, fanGlowMat,
                 out sideBubblePs[fi]);
             Transform fanRoot = sideRoot.transform.Find(fanNames[fi]);
             if (fanRoot != null)
             {
                 fanGlowRenderers[fi] = fanRoot.Find("Intake_Glow_Ring")?.GetComponent<Renderer>();
+            }
+        }
+
+        // 4x Vertical Shoulder/Bilge Ducted Fans (2 Fore Upper + 2 Aft Lower = 4 circumferential bays x 2 axial)
+        string[] vertFanNames = { "Vert_Port_Fwd_Fan", "Vert_Port_Aft_Fan", "Vert_Stbd_Fwd_Fan", "Vert_Stbd_Aft_Fan" };
+        Vector3[] vertFanPositions = {
+            new Vector3(-0.22f,  0.21f,  0.42f),
+            new Vector3(-0.22f, -0.21f, -0.42f),
+            new Vector3( 0.22f,  0.21f,  0.42f),
+            new Vector3( 0.22f, -0.21f, -0.42f)
+        };
+        for (int vi = 0; vi < 4; vi++)
+        {
+            Material vGlowMat = MakeLitMat(litShader, new Color(0.12f, 0.82f, 0.92f), 0.1f, 0.85f);
+            vGlowMat.EnableKeyword("_EMISSION");
+            vGlowMat.SetColor("_EmissionColor", Color.black);
+            vertImpellers[vi] = BuildSideDuctPod(
+                vertFanNames[vi], sideRoot.transform, vertFanPositions[vi], new Vector3(-90f, 0f, 0f),
+                sideShroudMesh, sideBladeMesh, matDuctAlloy, matPropBronze, matChrome, vGlowMat,
+                out vertBubblePs[vi]);
+            Transform vRoot = sideRoot.transform.Find(vertFanNames[vi]);
+            if (vRoot != null)
+            {
+                vertFanGlowRenderers[vi] = vRoot.Find("Intake_Glow_Ring")?.GetComponent<Renderer>();
             }
         }
 
@@ -606,6 +678,17 @@ public class AUVVisualRig : MonoBehaviour
                     fanGlowRenderers[fi] = f.Find("Intake_Glow_Ring")?.GetComponent<Renderer>();
                 }
             }
+            string[] vertFanNames = { "Vert_Port_Fwd_Fan", "Vert_Port_Aft_Fan", "Vert_Stbd_Fwd_Fan", "Vert_Stbd_Aft_Fan" };
+            for (int vi = 0; vi < 4; vi++)
+            {
+                Transform vf = sideDuctFansRoot.transform.Find(vertFanNames[vi]);
+                if (vf != null)
+                {
+                    vertImpellers[vi] = vf.Find("Impeller");
+                    vertBubblePs[vi] = vf.Find("Side_Fan_Bubbles")?.GetComponent<ParticleSystem>();
+                    vertFanGlowRenderers[vi] = vf.Find("Intake_Glow_Ring")?.GetComponent<Renderer>();
+                }
+            }
         }
         for (int i = 0; i < 4; i++)
         {
@@ -631,9 +714,12 @@ public class AUVVisualRig : MonoBehaviour
             strobeRenderer = strobeT.GetComponent<Renderer>();
             dorsalStrobe = strobeT.Find("Strobe_PointLight")?.GetComponent<Light>();
         }
-        headlightSpot = enh.Find("Zone1_Bow_Acoustic_Array/Bow_Spotlight")?.GetComponent<Light>();
+        headlightPortSpot = enh.Find("Zone1_Bow_Acoustic_Array/Bow_Headlight_Port")?.GetComponent<Light>();
+        headlightStbdSpot = enh.Find("Zone1_Bow_Acoustic_Array/Bow_Headlight_Stbd")?.GetComponent<Light>();
         interiorFillLight = enh.Find("Cutaway_Fill_Light")?.GetComponent<Light>();
         undersideSpotLight = enh.Find("Ventral_Seabed_Light")?.GetComponent<Light>();
+        searchSpotLight = enh.Find("Dorsal_Searchlight")?.GetComponent<Light>();
+        interiorLedStripRenderer = enh.Find("Outer_Hull_Structure/Interior_LED_Channel_Top")?.GetComponent<Renderer>();
         ghostReferenceRoot = transform.Find("AUV_Ghost_Reference")?.gameObject;
         Transform ledT = enh.Find("Zone3_Power_Avionics_Bay/PCB_Status_LED");
         if (ledT != null) pcbLedRenderer = ledT.GetComponent<Renderer>();
@@ -658,6 +744,15 @@ public class AUVVisualRig : MonoBehaviour
         currentVbsVolM3 = vbsVolumeM3;
     }
 
+    public void SetTelemetryActuators(float aftRpm, Vector4 sideFanRpms, Vector4 vertFanRpms, Vector4 finAnglesRad, float vbsVolumeM3)
+    {
+        currentAftRpm = aftRpm;
+        currentSideRpms = sideFanRpms;
+        currentVertRpms = vertFanRpms;
+        currentFinAnglesRad = finAnglesRad;
+        currentVbsVolM3 = vbsVolumeM3;
+    }
+
     public void SetVariant(VisualVariant variant)
     {
         activeVariant = variant;
@@ -675,19 +770,35 @@ public class AUVVisualRig : MonoBehaviour
         SetVariant(showClosedHull ? VisualVariant.SimplifiedHull : VisualVariant.EnhancedRestored);
     }
 
-    public void SetLightingToggles(bool bowHeadlight, bool interiorFill, bool undersideSeabed)
+    public void SetLightingToggles(bool bowHeadlight, bool interiorFill, bool undersideSeabed, bool searchlight = false, float scale = -1f)
     {
         headlightEnabled = bowHeadlight;
         interiorLightEnabled = interiorFill;
         undersideLightEnabled = undersideSeabed;
+        searchlightEnabled = searchlight;
+        if (scale > 0f) lightIntensityScale = Mathf.Clamp(scale, 0.2f, 2.0f);
         ApplyLightingState();
     }
 
     public void ApplyLightingState()
     {
-        if (headlightSpot != null) headlightSpot.enabled = headlightEnabled;
-        if (interiorFillLight != null) interiorFillLight.enabled = interiorLightEnabled;
-        if (undersideSpotLight != null) undersideSpotLight.enabled = undersideLightEnabled;
+        float s = Mathf.Clamp(lightIntensityScale, 0.2f, 2.0f);
+        bool underwaterLights = !inspectionModeIsolated;
+        if (headlightPortSpot != null) { headlightPortSpot.enabled = headlightEnabled && underwaterLights; headlightPortSpot.intensity = 10.5f * s; }
+        if (headlightStbdSpot != null) { headlightStbdSpot.enabled = headlightEnabled && underwaterLights; headlightStbdSpot.intensity = 10.5f * s; }
+        if (interiorFillLight != null)
+        {
+            interiorFillLight.enabled = interiorLightEnabled;
+            interiorFillLight.transform.localPosition = new Vector3(-0.04f, 0.22f, 0.0f);
+            interiorFillLight.range = 1.45f;
+            interiorFillLight.intensity = 0.24f * s;
+        }
+        if (undersideSpotLight != null) { undersideSpotLight.enabled = undersideLightEnabled && underwaterLights; undersideSpotLight.intensity = 7.5f * s; }
+        if (searchSpotLight != null) { searchSpotLight.enabled = searchlightEnabled && underwaterLights; searchSpotLight.intensity = 15.0f * s; }
+        if (interiorLedStripRenderer != null)
+        {
+            SetRendererEmission(interiorLedStripRenderer, interiorLightEnabled ? new Color(0.24f, 0.52f, 0.66f) * s : Color.black);
+        }
     }
 
     public void SetSeabedDepth(float seabedDepthMeters)
@@ -778,16 +889,15 @@ public class AUVVisualRig : MonoBehaviour
         }
         if (distantLod) return;
 
+        // Calm steady diffused indicators (no flashing point-light strobe)
         if (dorsalStrobe != null)
         {
-            float pulse = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(Time.time * 4.5f), 4f);
-            dorsalStrobe.intensity = 0.4f + 2.0f * pulse;
-            SetRendererEmission(strobeRenderer, new Color(0.15f, 1.0f, 1.3f) * (0.6f + 1.8f * pulse));
+            dorsalStrobe.intensity = 0.06f * lightIntensityScale;
+            SetRendererEmission(strobeRenderer, new Color(0.10f, 0.34f, 0.42f) * lightIntensityScale);
         }
         if (pcbLedRenderer != null)
         {
-            float beat = (Mathf.Sin(Time.time * 8f) > 0.2f) ? 2.4f : 0.25f;
-            SetRendererEmission(pcbLedRenderer, new Color(0.18f, 1.0f, 0.42f) * beat);
+            SetRendererEmission(pcbLedRenderer, interiorLightEnabled ? new Color(0.12f, 0.55f, 0.28f) : Color.black);
         }
 
         bool allowParticles = showWakeBubbles && !inspectionModeIsolated;
@@ -817,6 +927,26 @@ public class AUVVisualRig : MonoBehaviour
                         ? Mathf.Clamp((Mathf.Abs(rpm) - 40f) * 0.015f, 0f, 18f) * bubbleIntensityScale
                         : 0f;
                     em.rateOverTime = rate;
+                }
+
+                float vrpm = currentVertRpms[fi];
+                if (vertImpellers[fi] != null)
+                {
+                    float vDegPerSec = Mathf.Clamp(vrpm * 1.6f, -2800f, 2800f);
+                    vertImpellers[fi].Rotate(Vector3.forward, vDegPerSec * Time.deltaTime, Space.Self);
+                }
+                if (vertFanGlowRenderers[fi] != null)
+                {
+                    float vNorm = Mathf.Clamp01(Mathf.Abs(vrpm) / 1800f);
+                    SetRendererEmission(vertFanGlowRenderers[fi], new Color(0.12f, 0.85f, 0.90f) * (vNorm * 1.6f));
+                }
+                if (vertBubblePs[fi] != null)
+                {
+                    var vem = vertBubblePs[fi].emission;
+                    float vRate = (allowParticles && Mathf.Abs(vrpm) > 40f)
+                        ? Mathf.Clamp((Mathf.Abs(vrpm) - 40f) * 0.015f, 0f, 16f) * bubbleIntensityScale
+                        : 0f;
+                    vem.rateOverTime = vRate;
                 }
             }
         }
@@ -877,17 +1007,22 @@ public class AUVVisualRig : MonoBehaviour
             }
         }
 
-        if (sonarPulseRing != null && showMasterwork)
+        if (sonarPulseRing != null)
         {
-            float cyc = Application.isPlaying ? Mathf.Repeat(Time.time * 0.55f, 1f) : 0.2f;
-            float scale = Mathf.Lerp(0.18f, 0.48f, cyc);
-            sonarPulseRing.localPosition = new Vector3(0f, 0f, 1.26f + cyc * 0.65f);
-            sonarPulseRing.localScale = new Vector3(scale, scale, 1f);
-            if (sonarPulseLine != null)
+            bool showSonar = showMasterwork && !inspectionModeIsolated;
+            sonarPulseRing.gameObject.SetActive(showSonar);
+            if (showSonar)
             {
-                Color c = new Color(0.15f, 0.95f, 1.0f, (1f - cyc) * 0.20f);
-                sonarPulseLine.startColor = c;
-                sonarPulseLine.endColor = c;
+                float cyc = Application.isPlaying ? Mathf.Repeat(Time.time * 0.55f, 1f) : 0.2f;
+                float scale = Mathf.Lerp(0.18f, 0.48f, cyc);
+                sonarPulseRing.localPosition = new Vector3(0f, 0f, 1.26f + cyc * 0.65f);
+                sonarPulseRing.localScale = new Vector3(scale, scale, 1f);
+                if (sonarPulseLine != null)
+                {
+                    Color c = new Color(0.15f, 0.95f, 1.0f, (1f - cyc) * 0.20f);
+                    sonarPulseLine.startColor = c;
+                    sonarPulseLine.endColor = c;
+                }
             }
         }
 
@@ -1050,14 +1185,14 @@ public class AUVVisualRig : MonoBehaviour
     }
 
     private static Transform BuildSideDuctPod(
-        string name, Transform parent, Vector3 localPos, float rotYDeg,
+        string name, Transform parent, Vector3 localPos, Vector3 localEulerDeg,
         Mesh shroudMesh, Mesh bladeMesh, Material shroudMat, Material bladeMat, Material hubMat, Material glowMat,
         out ParticleSystem sidePsOut)
     {
         GameObject pod = new GameObject(name);
         pod.transform.SetParent(parent, false);
         pod.transform.localPosition = localPos;
-        pod.transform.localRotation = Quaternion.Euler(0f, rotYDeg, 0f);
+        pod.transform.localRotation = Quaternion.Euler(localEulerDeg);
 
         CreateCustomMeshPart("Duct_Shroud", pod.transform, shroudMesh, shroudMat);
 
