@@ -220,6 +220,7 @@ class AUVSimulationBackend:
         self.vertical_sonar_mode = False
         self._vertical_blend_pitch = 0.0
         self.q_bn = fossen.euler_to_quat(0.0, 0.0, 0.0)
+        self._quat_obs_active = False
         self.terrain_mode = "flat"
         self.terrain_slope_n = 0.0
         self.terrain_slope_e = 0.0
@@ -228,6 +229,11 @@ class AUVSimulationBackend:
         self.path_mode = "waypoint"      # "waypoint", "patrol", or "survey"
         self.path_waypoints: list[list[float]] = []
         self.path_wp_idx = 0
+        self.path_completed = False
+        self._path_anchor_xy = np.zeros(2, dtype=np.float64)
+        self._last_ui_seabed_m = self.seabed_depth_m
+        self._last_ui_terrain_mode = self.terrain_mode
+        self._last_ui_path_z = 50.0
         self.target_vel_body = np.zeros(3, dtype=np.float64)
         self._vel_sp_ramped = np.zeros(2, dtype=np.float64)
         self.manual_axes = np.zeros(6, dtype=np.float64)  # normalized [-1..1]: surge,sway,heave,roll,pitch,yaw
@@ -281,7 +287,10 @@ class AUVSimulationBackend:
         self.ukf.x = np.copy(self.current_x)
         self.ukf.P = np.diag([0.05] * 6 + [0.02] * 6)
         self.ukf.R = np.diag(SENSOR_NOISE_STD ** 2)
-        self.ukf.Q = np.diag([2e-4] * 3 + [5e-5] * 3 + [2e-3] * 6) ** 2
+        # Process noise: horizontal wave/current excursions (x,y,u,v) + quiet vertical velocity filtering (w,z)
+        self.ukf.Q = np.diag(
+            [1.2e-2, 1.2e-2, 5.0e-3] + [1.2e-3] * 3 + [1.5e-2, 1.5e-2, 4.0e-3] + [3.0e-3] * 3
+        ) ** 2
 
     def _nominal_derivatives_batch(
         self,
@@ -427,13 +436,17 @@ class AUVSimulationBackend:
             return 0.0
         return float(np.clip((z_m + HULL_RADIUS_M) / (2.0 * HULL_RADIUS_M), 0.0, 1.0))
 
-    @staticmethod
-    def _generate_path_waypoints(path_mode: str, anchor_x: float, anchor_y: float, depth_z: float) -> list[list[float]]:
-        """Generate smooth Patrol or Survey waypoint sequences anchored cleanly near the current target."""
-        cx = float(anchor_x)
-        cy = float(anchor_y)
-        z = float(depth_z)
+    MAP_BOUND_XY = 26.0
+    COASTAL_ROCKS = ((5.4, -6.2, 1.45), (8.2, 7.4, 1.45), (-4.8, -10.5, 1.55), (-7.2, 5.8, 1.45), (2.8, 13.2, 1.45))
+
+    @classmethod
+    def _generate_path_waypoints(cls, path_mode: str, anchor_x: float, anchor_y: float, depth_z: float) -> list[list[float]]:
+        """Generate bounded Patrol (closed loop) or Survey (lawnmower grid) waypoints strictly inside map bounds."""
+        # Clamp route origin so outer loop corners stay strictly inside operational map [-26..+26 m]
         if path_mode == "patrol":
+            cx = float(np.clip(anchor_x, -21.0, 13.0))
+            cy = float(np.clip(anchor_y, -17.0, 17.0))
+            z = float(depth_z)
             return [
                 [cx + 12.0, cy - 8.0, z],
                 [cx + 12.0, cy + 8.0, z],
@@ -441,6 +454,9 @@ class AUVSimulationBackend:
                 [cx - 4.0, cy - 8.0, z],
             ]
         if path_mode == "survey":
+            cx = float(np.clip(anchor_x, -23.0, 15.0))
+            cy = float(np.clip(anchor_y, -17.0, 17.0))
+            z = float(depth_z)
             return [
                 [cx + 10.0, cy - 8.0, z],
                 [cx + 10.0, cy + 8.0, z],
@@ -450,6 +466,40 @@ class AUVSimulationBackend:
                 [cx - 2.0, cy + 8.0, z],
             ]
         return []
+
+    def _plan_path_sequence(self, raw_wps: list[list[float]]) -> list[list[float]]:
+        """Adjust waypoints to safe terrain clearance and insert smooth obstacle detours around seabed boulders."""
+        safe_nodes = [self.plan_safe_waypoint(wp[0], wp[1], wp[2], is_path_mode=True) for wp in raw_wps]
+        if self.seabed_depth_m > 16.0 or len(safe_nodes) < 2:
+            return safe_nodes
+
+        routed: list[list[float]] = []
+        n_nodes = len(safe_nodes)
+        for i in range(n_nodes):
+            p0 = safe_nodes[i]
+            routed.append(p0)
+            if i == n_nodes - 1 and self.path_mode != "patrol":
+                continue
+            p1 = safe_nodes[(i + 1) % n_nodes]
+            vx, vy = p1[0] - p0[0], p1[1] - p0[1]
+            seg_sq = vx * vx + vy * vy
+            if seg_sq < 1.0:
+                continue
+            for rx, ry, rad in self.COASTAL_ROCKS:
+                t = float(np.clip(((rx - p0[0]) * vx + (ry - p0[1]) * vy) / seg_sq, 0.0, 1.0))
+                cx_seg, cy_seg = p0[0] + t * vx, p0[1] + t * vy
+                dx, dy = cx_seg - rx, cy_seg - ry
+                dist = float(np.hypot(dx, dy))
+                clr = rad + 1.35
+                if 0.08 < t < 0.92 and dist < clr:
+                    # Single smooth tangent offset around obstacle rather than zig-zagging
+                    nx_perp, ny_perp = -vy / np.sqrt(seg_sq), vx / np.sqrt(seg_sq)
+                    side = 1.0 if ((rx - p0[0]) * ny_perp - (ry - p0[1]) * nx_perp) <= 0.0 else -1.0
+                    det_x = float(np.clip(rx + side * (clr + 0.35) * nx_perp, -self.MAP_BOUND_XY, self.MAP_BOUND_XY))
+                    det_y = float(np.clip(ry + side * (clr + 0.35) * ny_perp, -self.MAP_BOUND_XY, self.MAP_BOUND_XY))
+                    routed.append(self.plan_safe_waypoint(det_x, det_y, 0.5 * (p0[2] + p1[2]), is_path_mode=True))
+                    break
+        return routed
 
     def evaluate_seabed_depth(self, n: float, e: float) -> float:
         """Compute local seabed depth D_seabed(N, E) accounting for slope or uneven terrain undulations."""
@@ -543,28 +593,49 @@ class AUVSimulationBackend:
         raw_tx = float(payload.get("target_x", self.target_state[0]))
         raw_ty = float(payload.get("target_y", self.target_state[1]))
         raw_tz = float(payload.get("target_z", self.target_state[2]))
-        if any(k in payload for k in ("target_x", "target_y", "target_z", "seabed_depth_m", "terrain_mode")):
-            safe_wp = self.plan_safe_waypoint(raw_tx, raw_ty, raw_tz, is_path_mode=(self.path_mode in ("patrol", "survey")))
-            self.target_state[0:3] = safe_wp
-        else:
-            self.target_state[0:3] = [raw_tx, raw_ty, raw_tz]
 
         p_mode = payload.get("path_mode")
-        if p_mode in ("waypoint", "patrol", "survey") and (p_mode != self.path_mode or "seabed_depth_m" in payload or "terrain_mode" in payload or "target_z" in payload):
-            self.path_mode = p_mode
-            self.path_wp_idx = 0
-            if p_mode == "waypoint":
-                self.path_waypoints = []
+        active_p_mode = p_mode if p_mode in ("waypoint", "patrol", "survey") else self.path_mode
+        seabed_changed = "seabed_depth_m" in payload and abs(self.seabed_depth_m - self._last_ui_seabed_m) > 0.05
+        terrain_changed = "terrain_mode" in payload and self.terrain_mode != self._last_ui_terrain_mode
+        path_z_changed = "target_z" in payload and abs(raw_tz - self._last_ui_path_z) > 0.05
+        mode_switched = p_mode in ("waypoint", "patrol", "survey") and p_mode != self.path_mode
+
+        if active_p_mode == "waypoint":
+            if any(k in payload for k in ("target_x", "target_y", "target_z", "seabed_depth_m", "terrain_mode")):
+                safe_wp = self.plan_safe_waypoint(raw_tx, raw_ty, raw_tz, is_path_mode=False)
+                self.target_state[0:3] = safe_wp
             else:
+                self.target_state[0:3] = [raw_tx, raw_ty, raw_tz]
+
+        if mode_switched or (active_p_mode in ("patrol", "survey") and (seabed_changed or terrain_changed or path_z_changed)):
+            self.path_mode = active_p_mode
+            if active_p_mode == "waypoint":
+                self.path_waypoints = []
+                self.path_wp_idx = 0
+                self.path_completed = False
+                safe_wp = self.plan_safe_waypoint(raw_tx, raw_ty, raw_tz, is_path_mode=False)
+                self.target_state[0:3] = safe_wp
+            else:
+                if mode_switched:
+                    # Anchor route ONCE at mode activation so 20 Hz UDP heartbeats NEVER drag the route across the map
+                    self._path_anchor_xy = np.clip(self.current_x[0:2], -14.0, 14.0)
+                    self.path_wp_idx = 0
+                    self.path_completed = False
+                ref_z = raw_tz if ("target_z" in payload) else float(self.target_state[2])
                 raw_wps = self._generate_path_waypoints(
-                    p_mode, self.current_x[0], self.current_x[1], self.target_state[2]
+                    active_p_mode, float(self._path_anchor_xy[0]), float(self._path_anchor_xy[1]), ref_z
                 )
-                self.path_waypoints = [
-                    self.plan_safe_waypoint(wp[0], wp[1], wp[2], is_path_mode=True)
-                    for wp in raw_wps
-                ]
+                self.path_waypoints = self._plan_path_sequence(raw_wps)
                 if self.path_waypoints:
-                    self.target_state[0:3] = self.path_waypoints[0]
+                    idx = min(self.path_wp_idx, len(self.path_waypoints) - 1)
+                    self.path_wp_idx = idx
+                    self.target_state[0:3] = self.path_waypoints[idx]
+
+        self._last_ui_seabed_m = self.seabed_depth_m
+        self._last_ui_terrain_mode = self.terrain_mode
+        if "target_z" in payload:
+            self._last_ui_path_z = raw_tz
 
         g_mode = payload.get("guidance_mode")
         if g_mode in ("position", "velocity", "attitude", "manual"):
@@ -642,23 +713,30 @@ class AUVSimulationBackend:
         eta = x_clean[0:6]
         nu = x_clean[6:12]
 
-        # Advance multi-waypoint Patrol / Survey legs cleanly using continuous lookahead trigger
+        # Advance multi-waypoint Patrol (closed loop) / Survey (bounded coverage with clean completion)
         if self.guidance_mode == "position" and self.path_mode in ("patrol", "survey") and self.path_waypoints:
             n_wps = len(self.path_waypoints)
-            wp_cur = self.plan_safe_waypoint(*self.path_waypoints[self.path_wp_idx % n_wps], is_path_mode=True)
-            wp_prev = self.plan_safe_waypoint(*self.path_waypoints[(self.path_wp_idx - 1) % n_wps], is_path_mode=True)
-            self.target_state[0:3] = wp_cur
-            seg_dx = float(wp_cur[0] - wp_prev[0])
-            seg_dy = float(wp_cur[1] - wp_prev[1])
-            seg_len = float(np.hypot(seg_dx, seg_dy))
-            dist_wp_2d = float(np.hypot(wp_cur[0] - eta[0], wp_cur[1] - eta[1]))
-            # Trigger leg transition smoothly ahead of corner along continuous segment
-            switch_radius = min(3.2, 0.35 * seg_len) if seg_len > 4.0 else 2.2
-            if dist_wp_2d < switch_radius and abs(wp_cur[2] - eta[2]) < 1.8:
-                self.path_wp_idx = (self.path_wp_idx + 1) % n_wps
-                self._leg_start_xy = np.copy(eta[0:2])
-                self._los_y_int = 0.0
-                self.target_state[0:3] = self.plan_safe_waypoint(*self.path_waypoints[self.path_wp_idx], is_path_mode=True)
+            if self.path_mode == "survey" and self.path_completed:
+                self.target_state[0:3] = self.plan_safe_waypoint(*self.path_waypoints[-1], is_path_mode=True)
+            else:
+                idx = self.path_wp_idx % n_wps
+                wp_cur = self.plan_safe_waypoint(*self.path_waypoints[idx], is_path_mode=True)
+                wp_prev = self.plan_safe_waypoint(*self.path_waypoints[(idx - 1) % n_wps], is_path_mode=True)
+                self.target_state[0:3] = wp_cur
+                seg_dx = float(wp_cur[0] - wp_prev[0])
+                seg_dy = float(wp_cur[1] - wp_prev[1])
+                seg_len = float(np.hypot(seg_dx, seg_dy))
+                dist_wp_2d = float(np.hypot(wp_cur[0] - eta[0], wp_cur[1] - eta[1]))
+                is_last_survey = (self.path_mode == "survey" and idx == n_wps - 1)
+                switch_radius = 1.15 if is_last_survey else (min(3.2, 0.35 * seg_len) if seg_len > 4.0 else 2.0)
+                if dist_wp_2d < switch_radius and abs(wp_cur[2] - eta[2]) < 1.8:
+                    if is_last_survey:
+                        self.path_completed = True
+                    else:
+                        self.path_wp_idx = (idx + 1) % n_wps
+                        self._leg_start_xy = np.copy(eta[0:2])
+                        self._los_y_int = 0.0
+                        self.target_state[0:3] = self.plan_safe_waypoint(*self.path_waypoints[self.path_wp_idx], is_path_mode=True)
 
         # Track leg origin and reset capture latch whenever target XY moves
         if float(np.hypot(self.target_state[0] - self._last_wp_xy[0], self.target_state[1] - self._last_wp_xy[1])) > 0.5:
@@ -836,9 +914,14 @@ class AUVSimulationBackend:
 
             guided_target = np.copy(self.target_state)
             if self.path_mode in ("patrol", "survey"):
-                self.mission_state = "PATH_FOLLOWING"
-                self._hold_latched = False
-                in_transit = dist_xy >= 1.2
+                if self.path_mode == "survey" and self.path_completed:
+                    self.mission_state = "HOLD" if float(np.linalg.norm(err_pos)) < 1.35 else "CAPTURE"
+                    self._hold_latched = self.mission_state == "HOLD"
+                    in_transit = False
+                else:
+                    self.mission_state = "PATH_FOLLOWING"
+                    self._hold_latched = False
+                    in_transit = dist_xy >= 1.2
             else:
                 if self._hold_latched:
                     if dist_3d > 1.35:
@@ -928,6 +1011,9 @@ class AUVSimulationBackend:
                 self.last_heading_err_rad = float(rot_err[2])
                 pos_s = np.tanh(err_body_3d) * np.minimum(np.abs(err_body_3d), 2.0)
                 rot_s = np.tanh(rot_err * 2.4)
+                if float(np.linalg.norm(rot_err)) > 0.18:
+                    # Prioritize 8-fan attitude torque during large pitch transitions rather than fighting body-Z lateral drag
+                    pos_s[1:3] *= 0.35
                 nu_dot_ref = np.array([
                     1.65 * pos_s[0] - 3.2 * nu[0],
                     1.45 * pos_s[1] - 3.2 * nu[1],
@@ -955,27 +1041,39 @@ class AUVSimulationBackend:
                     nu_dot_ref = np.zeros(6, dtype=np.float64)
                     nu_dot_ref[0] = 2.6 * (u_cruise - nu[0])
                     nu_dot_ref[1] = 1.35 * float(np.tanh(err_body[1])) - 3.4 * nu[1]
-                    nu_dot_ref[2] = 1.65 * float(np.tanh(err_body[2]) * min(abs(err_body[2]), 2.0)) - 4.2 * nu[2]
-                    nu_dot_ref[3] = 7.5 * (-eta[3]) - 4.8 * nu[3]
-                    nu_dot_ref[4] = 8.5 * (-eta[4]) - 5.2 * nu[4]
-                    nu_dot_ref[5] = 2.6 * float(np.tanh(err_eta[5] * 1.7)) - 3.4 * nu[5]
+                    nu_dot_ref[2] = 4.2 * (1.30 * float(np.tanh(0.30 * err_body[2])) - nu[2])
+                    if abs(eta[4]) > np.radians(55.0):
+                        rot_lvl = fossen.quat_attitude_error_body(self.q_bn, fossen.euler_to_quat(0.0, 0.0, float(guided_target[5])))
+                        nu_dot_ref[3] = 5.0 * float(np.tanh(rot_lvl[0] * 2.2)) - 4.2 * nu[3]
+                        nu_dot_ref[4] = 5.4 * float(np.tanh(rot_lvl[1] * 2.2)) - 4.4 * nu[4]
+                        nu_dot_ref[5] = 3.2 * float(np.tanh(rot_lvl[2] * 2.0)) - 3.4 * nu[5]
+                    else:
+                        nu_dot_ref[3] = 7.5 * (-eta[3]) - 4.8 * nu[3]
+                        nu_dot_ref[4] = 8.5 * (-eta[4]) - 5.2 * nu[4]
+                        nu_dot_ref[5] = 2.6 * float(np.tanh(err_eta[5] * 1.7)) - 3.4 * nu[5]
                 else:
                     pos_smooth = np.tanh(err_body) * np.minimum(np.abs(err_body), 2.0)
                     pos_smooth[3:6] = np.tanh(err_body[3:6] * 2.0)
                     kp_eff = np.array([1.25, 1.35, 1.45, 3.2, 3.2, 3.0], dtype=np.float64)
                     kd_eff = np.array([3.2, 3.2, 4.2, 3.2, 3.6, 3.4], dtype=np.float64)
                     nu_dot_ref = kp_eff * pos_smooth - kd_eff * nu
-                # Large vertical depth climb/dive (>2m) uses full 8-fan heave authority + smooth braking
-                if abs(err_body[2]) > 2.0:
-                    w_brake = float(np.sqrt(2.0 * 0.45 * max(abs(err_body[2]) - 0.15, 0.0)))
-                    w_des = float(np.sign(err_body[2]) * min(1.28, w_brake, 0.75 * abs(err_body[2])))
-                    nu_dot_ref[2] = 3.8 * (w_des - nu[2])
+                    # Smooth C-infinity vertical curve across both gentle trim & large climbs/dives (no 2.0m shock)
+                    nu_dot_ref[2] = 4.2 * (1.30 * float(np.tanh(0.30 * err_body[2])) - nu[2])
+                    if abs(eta[4]) > np.radians(55.0):
+                        rot_lvl = fossen.quat_attitude_error_body(self.q_bn, fossen.euler_to_quat(0.0, 0.0, float(guided_target[5])))
+                        nu_dot_ref[3:6] = 4.6 * np.tanh(rot_lvl * 2.2) - np.array([3.8, 4.0, 3.4]) * nu[3:6]
 
+        if self.vertical_sonar_mode or abs(eta[4]) > np.radians(45.0):
+            vbs_target = 0.0
         vbs_delta = float(np.clip(vbs_target - self.current_env[4], -fossen.VBS_PUMP_RATE * self.dt, fossen.VBS_PUMP_RATE * self.dt))
         self.current_env[4] += vbs_delta
 
-        # Passive buoyancy trim handled directly by VBS during calm hover so thrusters stay dead-silent at idle
-        g_ctrl_vol = self.current_env[4] if (self.guidance_mode == "position" and not self.vertical_sonar_mode and abs(err_pos[2]) < 0.08) else 0.0
+        # Continuous C1 VBS compensation ramp near hover eliminates +/-50N step jump at 0.08m
+        if self.guidance_mode == "position" and not (self.vertical_sonar_mode or abs(eta[4]) > np.radians(45.0)):
+            vbs_blend = float(np.clip(1.0 - abs(err_pos[2]) / 0.45, 0.0, 1.0))
+            g_ctrl_vol = vbs_blend * self.current_env[4]
+        else:
+            g_ctrl_vol = 0.0
         q_ctrl = self.q_bn if (self.vertical_sonar_mode or abs(eta[4]) > np.radians(55.0)) else fossen.euler_to_quat(float(eta[3]), float(eta[4]), float(eta[5]))
         d_ctrl = fossen.quat_to_rot(q_ctrl)[2, :]
         W_p = fossen.MASS_DRY * fossen.GRAVITY
@@ -1017,6 +1115,10 @@ class AUVSimulationBackend:
                     np.clip(raw_res[0:3], -15.0, 15.0),
                     np.clip(raw_res[3:6], -3.0, 3.0),
                 ])
+                # Smoothly attenuate PINN rotational residual in high-pitch OOD regime (>35 deg / sonar-up)
+                pitch_abs = abs(float(eta[4]))
+                ood_rot_gate = 0.0 if self.vertical_sonar_mode else float(np.clip(1.0 - (pitch_abs - np.radians(35.0)) / np.radians(20.0), 0.0, 1.0))
+                bounded_res[3:6] *= ood_rot_gate
                 self._pinn_res_filt = 0.22 * bounded_res + 0.78 * self._pinn_res_filt
                 tau_mpc = tau_fossen + self._pinn_res_filt
                 self.last_pinn_residual = float(np.linalg.norm(M_rho_inv @ (tau_mpc - tau_fossen)))
@@ -1191,7 +1293,7 @@ class AUVSimulationBackend:
         )
 
     def _pack_ext_telemetry(self) -> bytes:
-        """Pack 14 floats (56 bytes) on port 5007 with V3.9 guidance, vertical fans, and seabed boundaries."""
+        """Pack 14 floats (56 bytes) on port 5007 with guidance, vertical fans, and seabed boundaries."""
         path_id = 0.0 if self.path_mode == "waypoint" else (1.0 if self.path_mode == "patrol" else 2.0)
         return struct.pack(
             "14f",
@@ -1243,15 +1345,32 @@ class AUVSimulationBackend:
             self.last_step_ms = (time.perf_counter() - t_step_start) * 1000.0
             return self._pack_telemetry()
 
-        # 1. Sensor measurement & vectorized dynamic UKF state estimation
+        # 1. Sensor measurement & singularity-safe state estimation (SO(3) observer past +-55 deg pitch)
         if add_sensor_noise:
             noise = np.random.normal(0.0, SENSOR_NOISE_STD)
             noisy_measurement = _wrap_angles(self.current_x + noise)
         else:
             noisy_measurement = np.copy(self.current_x)
-        self._predict_ukf_vectorized(rho, visc)
-        self.ukf.update(noisy_measurement)
-        self.ukf.x = _wrap_angles(self.ukf.x)
+
+        high_pitch_quat_mode = bool(
+            self.vertical_sonar_mode
+            or abs(self.target_state[4]) > np.radians(55.0)
+            or abs(self.current_x[4]) > np.radians(55.0)
+        )
+        if high_pitch_quat_mode:
+            # Avoid Euler tan(theta) singularity & 180 deg circular-mean flips when pitch nears +/-90 deg
+            self.ukf.x[0:3] = 0.70 * self.ukf.x[0:3] + 0.30 * noisy_measurement[0:3]
+            self.ukf.x[3:6] = fossen.quat_to_euler(self.q_bn)
+            self.ukf.x[6:12] = 0.72 * self.ukf.x[6:12] + 0.28 * noisy_measurement[6:12]
+            self._quat_obs_active = True
+        else:
+            if self._quat_obs_active:
+                self.ukf.x = np.copy(self.current_x)
+                self.ukf.P = np.diag([0.05] * 6 + [0.02] * 6)
+                self._quat_obs_active = False
+            self._predict_ukf_vectorized(rho, visc)
+            self.ukf.update(noisy_measurement)
+            self.ukf.x = _wrap_angles(self.ukf.x)
         clean_state = np.copy(self.ukf.x)
 
         # 2. Update NDO using post-step clean_state and previous step's applied tau_cmd

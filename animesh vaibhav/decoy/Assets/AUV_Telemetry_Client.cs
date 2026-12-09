@@ -204,6 +204,9 @@ public class AUV_Telemetry_Client : MonoBehaviour
     private float rawBackendStepMs = 0f;
     private float rawOnnxMs = 0f;
     private float rawPinnRes = 0f;
+    private bool hasExtQuat = false;
+    private Quaternion rawExtUnityQuat = Quaternion.identity;
+    private long lastExtQuatTicks = 0;
     private float rawPacketHz = 0f;
     private long lastPacketUtcTicks = 0;
     private long packetsSentCount = 0;
@@ -280,7 +283,7 @@ public class AUV_Telemetry_Client : MonoBehaviour
             transform.position = new Vector3(0f, -50f, 0f);
             physicalPosition = transform.position;
         }
-        useRawPose = true;
+        useRawPose = false;
         transform.rotation = Quaternion.identity;
         if (visualRig == null) visualRig = GetComponent<AUVVisualRig>();
     }
@@ -464,6 +467,30 @@ public class AUV_Telemetry_Client : MonoBehaviour
             cTh * cPhi,
             -cPs * sTh * cPhi - sPs * sPhi
         );
+        if (forwardUnity.sqrMagnitude < 1e-6f || upUnity.sqrMagnitude < 1e-6f)
+        {
+            return Quaternion.identity;
+        }
+        return Quaternion.LookRotation(forwardUnity.normalized, upUnity.normalized);
+    }
+
+    public static Quaternion NedQuatToUnityRotation(float qw, float qx, float qy, float qz)
+    {
+        float n = Mathf.Sqrt(qw * qw + qx * qx + qy * qy + qz * qz);
+        if (n < 1e-6f) return Quaternion.identity;
+        float inv = 1f / n;
+        qw *= inv; qx *= inv; qy *= inv; qz *= inv;
+
+        // Body +X (forward) in NED & Body -Z (dorsal up) in NED mapped into Unity (E, -D, N)
+        float r00 = 1f - 2f * (qy * qy + qz * qz);
+        float r10 = 2f * (qx * qy + qw * qz);
+        float r20 = 2f * (qx * qz - qw * qy);
+        float r02 = 2f * (qx * qz + qw * qy);
+        float r12 = 2f * (qy * qz - qw * qx);
+        float r22 = 1f - 2f * (qx * qx + qy * qy);
+
+        Vector3 forwardUnity = new Vector3(r10, -r20, r00);
+        Vector3 upUnity = new Vector3(-r12, r22, -r02);
         if (forwardUnity.sqrMagnitude < 1e-6f || upUnity.sqrMagnitude < 1e-6f)
         {
             return Quaternion.identity;
@@ -1132,7 +1159,8 @@ public class AUV_Telemetry_Client : MonoBehaviour
                     prevPhysicalRotation = physicalRotation;
                     prevPacketUtcTicks = lastPacketUtcTicks;
                     physicalPosition = NedToUnityPosition(x, y, z);
-                    physicalRotation = NedToUnityRotation(roll, pitch, yaw);
+                    bool freshExtQuat = hasExtQuat && (nowTicks - lastExtQuatTicks) < TimeSpan.FromSeconds(0.4).Ticks;
+                    physicalRotation = freshExtQuat ? rawExtUnityQuat : NedToUnityRotation(roll, pitch, yaw);
                     ukfUnityPosition = NedToUnityPosition(ukfX, ukfY, ukfZ);
 
                     rawNedPosition = new Vector3(x, y, z);
@@ -1198,6 +1226,17 @@ public class AUV_Telemetry_Client : MonoBehaviour
                     BitConverter.ToSingle(data, 48),
                     BitConverter.ToSingle(data, 52)
                 );
+                bool hasQ = data.Length >= 72;
+                Quaternion qUnity = Quaternion.identity;
+                if (hasQ)
+                {
+                    qUnity = NedQuatToUnityRotation(
+                        BitConverter.ToSingle(data, 56),
+                        BitConverter.ToSingle(data, 60),
+                        BitConverter.ToSingle(data, 64),
+                        BitConverter.ToSingle(data, 68)
+                    );
+                }
                 lock (telemetryLock)
                 {
                     rawVertFanRpms = vRpms;
@@ -1209,6 +1248,12 @@ public class AUV_Telemetry_Client : MonoBehaviour
                     rawPathWpIdx = wpIdx;
                     rawPathWpCount = wpCount;
                     rawActiveWpNed = wpNed;
+                    if (hasQ)
+                    {
+                        hasExtQuat = true;
+                        rawExtUnityQuat = qUnity;
+                        lastExtQuatTicks = DateTime.UtcNow.Ticks;
+                    }
                 }
             }
             catch (SocketException ex) when (ex.SocketErrorCode == SocketError.TimedOut || ex.SocketErrorCode == SocketError.ConnectionReset) { }
