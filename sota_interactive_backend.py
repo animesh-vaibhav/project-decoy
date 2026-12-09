@@ -939,14 +939,19 @@ class AUVSimulationBackend:
             else:
                 self._vertical_blend_pitch = float(eta[4])
                 if in_transit:
-                    heading_cos = max(0.0, float(np.cos(err_eta[5])))
-                    cos_factor = max(0.32, heading_cos)
+                    cos_raw = float(np.cos(err_eta[5]))
+                    heading_cos = max(0.0, cos_raw)
+                    cos_factor = max(0.32, heading_cos) if cos_raw >= 0.0 else 0.0
                     if self.path_mode in ("patrol", "survey"):
-                        u_cruise = min(1.65, max(0.75, 0.62 * dist_xy)) * max(0.28, heading_cos)
+                        u_cruise = min(1.65, max(0.75, 0.62 * dist_xy)) * (max(0.28, heading_cos) if cos_raw >= 0.0 else 0.0)
                     else:
-                        # Physics braking envelope + robust current-fighting speed headroom
+                        # Physics braking envelope + avoid surging past waypoint when weathervaning
                         u_brake = float(np.sqrt(2.0 * 0.56 * max(dist_xy - 0.25, 0.0)))
-                        u_cruise = min(2.25, u_brake, 0.80 * dist_xy) * cos_factor
+                        u_mag = min(2.25, u_brake, 0.80 * dist_xy)
+                        if self.weathervaning_active and err_body[0] < -0.15:
+                            u_cruise = -min(0.65, 0.55 * abs(float(err_body[0])))
+                        else:
+                            u_cruise = u_mag * cos_factor
                     nu_dot_ref = np.zeros(6, dtype=np.float64)
                     nu_dot_ref[0] = 2.6 * (u_cruise - nu[0])
                     nu_dot_ref[1] = 1.35 * float(np.tanh(err_body[1])) - 3.4 * nu[1]
@@ -960,6 +965,11 @@ class AUVSimulationBackend:
                     kp_eff = np.array([1.25, 1.35, 1.45, 3.2, 3.2, 3.0], dtype=np.float64)
                     kd_eff = np.array([3.2, 3.2, 4.2, 3.2, 3.6, 3.4], dtype=np.float64)
                     nu_dot_ref = kp_eff * pos_smooth - kd_eff * nu
+                # Large vertical depth climb/dive (>2m) uses full 8-fan heave authority + smooth braking
+                if abs(err_body[2]) > 2.0:
+                    w_brake = float(np.sqrt(2.0 * 0.45 * max(abs(err_body[2]) - 0.15, 0.0)))
+                    w_des = float(np.sign(err_body[2]) * min(1.28, w_brake, 0.75 * abs(err_body[2])))
+                    nu_dot_ref[2] = 3.8 * (w_des - nu[2])
 
         vbs_delta = float(np.clip(vbs_target - self.current_env[4], -fossen.VBS_PUMP_RATE * self.dt, fossen.VBS_PUMP_RATE * self.dt))
         self.current_env[4] += vbs_delta
