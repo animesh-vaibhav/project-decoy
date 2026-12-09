@@ -38,47 +38,53 @@ N_r_dot = -6.50           # Yaw added inertia (kg*m^2)
 D_LIN = np.array([12.0, 35.0, 35.0, 0.40, 4.50, 4.50])
 D_QUAD = np.array([28.0, 130.0, 130.0, 1.20, 18.0, 18.0])
 
-# Actuator Limits & Exact 5-Thruster Geometry (Matches Unity AUVVisualRig)
-MAX_AFT_RPM = 2200.0          # Main aft brushless DC motor
+# Actuator Limits & Exact 9-Unit Symmetrical Propulsion (8 Side Bays + Aft Axial Prop)
+# Note: Vehicle dry mass remains 165.0 kg; modest propulsion headroom upgrades recovery
+MAX_AFT_RPM = 2500.0          # Main aft brushless DC motor (~1031 N max surge @ zero slip)
 MAX_LAT_THRUST = 75.0         # Flush-mounted tunnel thruster (N)
-SIDE_FAN_CANT_DEG = 0.0       # Flush horizontal equatorial side ducted fans (zero roll-sway coupling)
-SIDE_FAN_PER_UNIT_MAX = 35.0  # 35 N per ducted fan x 4 = 140 N lateral sway total
-SIDE_FAN_MAX_THRUST = 140.0
-SIDE_FAN_MAX_RPM = 1800.0
+SIDE_FAN_CANT_DEG = 45.0      # 4 circumferential bays at 45/135/225/315 deg (90-deg cylinder symmetry)
+SIDE_FAN_PER_UNIT_MAX = 52.0  # 52 N per ducted fan x 8 = symmetric 294.2 N Sway / 294.2 N Heave
+SIDE_FAN_MAX_THRUST = 294.2
+SIDE_FAN_MAX_RPM = 2100.0
 VBS_MAX_DELTA_VOL = 0.005     # Variable Buoyancy maximum bladder displacement (m^3)
 VBS_PUMP_RATE = 0.0005        # Bladder fill/drain speed (m^3/s)
 MAX_FIN_ANGLE = np.radians(25.0)  # X-stern control surface deflection limit
 
 R_CG_BODY = np.array([0.0, 0.0, Z_G], dtype=np.float64)
-SIDE_FAN_X_FWD = 0.42         # Symmetric Fore Port/Stbd mount ahead of CG
-SIDE_FAN_X_AFT = -0.42        # Symmetric Aft Port/Stbd mount aft of CG
+SIDE_FAN_X_FWD = 0.42         # Symmetric Fore circumferential ring (+0.42 m)
+SIDE_FAN_X_AFT = -0.42        # Symmetric Aft circumferential ring (-0.42 m)
+BAY_YZ_OFFSET = 0.215         # r = 0.304 m @ 45/135/225/315 deg -> 90 deg separation around cylinder
+_INV_SQRT2 = float(np.sqrt(0.5))
+
+# side_fan[4] holds Lower Port/Stbd pairs (PL_Fwd, PL_Aft, SL_Fwd, SL_Aft)
 SIDE_FAN_POSITIONS = np.array([
-    [SIDE_FAN_X_FWD, -0.305, Z_G],  # T1: Port Fwd (equatorial CG plane -> zero roll coupling)
-    [SIDE_FAN_X_AFT, -0.305, Z_G],  # T2: Port Aft
-    [SIDE_FAN_X_FWD,  0.305, Z_G],  # T3: Stbd Fwd
-    [SIDE_FAN_X_AFT,  0.305, Z_G],  # T4: Stbd Aft
+    [SIDE_FAN_X_FWD, -BAY_YZ_OFFSET,  BAY_YZ_OFFSET],  # Bay 0 Fwd: Port-Lower (+0.42)
+    [SIDE_FAN_X_AFT, -BAY_YZ_OFFSET,  BAY_YZ_OFFSET],  # Bay 0 Aft: Port-Lower (-0.42)
+    [SIDE_FAN_X_FWD,  BAY_YZ_OFFSET,  BAY_YZ_OFFSET],  # Bay 3 Fwd: Stbd-Lower (+0.42)
+    [SIDE_FAN_X_AFT,  BAY_YZ_OFFSET,  BAY_YZ_OFFSET],  # Bay 3 Aft: Stbd-Lower (-0.42)
 ], dtype=np.float64)
 SIDE_FAN_DIRS = np.array([
-    [0.0, 1.0, 0.0],
-    [0.0, 1.0, 0.0],
-    [0.0, 1.0, 0.0],
-    [0.0, 1.0, 0.0],
+    [0.0, -_INV_SQRT2, -_INV_SQRT2],  # Tangent CCW around cylinder
+    [0.0, -_INV_SQRT2, -_INV_SQRT2],
+    [0.0, -_INV_SQRT2,  _INV_SQRT2],
+    [0.0, -_INV_SQRT2,  _INV_SQRT2],
 ], dtype=np.float64)
 
-VERT_FAN_Y_OFFSET = 0.22      # Lateral lever arm for 4x vertical shoulder/bilge ducted fans
-VERT_FAN_Z_OFFSET = 0.21      # Circumferential dorsal/ventral bilge radial offset (clear of DVL & spine)
-VERT_FAN_PER_UNIT_MAX = 35.0  # 35 N per vertical ducted fan x 4 = 140 N heave total
+VERT_FAN_Y_OFFSET = BAY_YZ_OFFSET
+VERT_FAN_Z_OFFSET = BAY_YZ_OFFSET
+VERT_FAN_PER_UNIT_MAX = SIDE_FAN_PER_UNIT_MAX
+# vert_fan[4] holds Upper Port/Stbd pairs (PU_Fwd, PU_Aft, SU_Fwd, SU_Aft)
 VERT_FAN_POSITIONS = np.array([
-    [SIDE_FAN_X_FWD, -VERT_FAN_Y_OFFSET, -VERT_FAN_Z_OFFSET],  # V1: Port-Upper Fwd Vertical
-    [SIDE_FAN_X_AFT, -VERT_FAN_Y_OFFSET,  VERT_FAN_Z_OFFSET],  # V2: Port-Lower Aft Vertical
-    [SIDE_FAN_X_FWD,  VERT_FAN_Y_OFFSET, -VERT_FAN_Z_OFFSET],  # V3: Stbd-Upper Fwd Vertical
-    [SIDE_FAN_X_AFT,  VERT_FAN_Y_OFFSET,  VERT_FAN_Z_OFFSET],  # V4: Stbd-Lower Aft Vertical
+    [SIDE_FAN_X_FWD, -BAY_YZ_OFFSET, -BAY_YZ_OFFSET],  # Bay 1 Fwd: Port-Upper (+0.42)
+    [SIDE_FAN_X_AFT, -BAY_YZ_OFFSET, -BAY_YZ_OFFSET],  # Bay 1 Aft: Port-Upper (-0.42)
+    [SIDE_FAN_X_FWD,  BAY_YZ_OFFSET, -BAY_YZ_OFFSET],  # Bay 2 Fwd: Stbd-Upper (+0.42)
+    [SIDE_FAN_X_AFT,  BAY_YZ_OFFSET, -BAY_YZ_OFFSET],  # Bay 2 Aft: Stbd-Upper (-0.42)
 ], dtype=np.float64)
 VERT_FAN_DIRS = np.array([
-    [0.0, 0.0, 1.0],
-    [0.0, 0.0, 1.0],
-    [0.0, 0.0, 1.0],
-    [0.0, 0.0, 1.0],
+    [0.0,  _INV_SQRT2, -_INV_SQRT2],
+    [0.0,  _INV_SQRT2, -_INV_SQRT2],
+    [0.0,  _INV_SQRT2,  _INV_SQRT2],
+    [0.0,  _INV_SQRT2,  _INV_SQRT2],
 ], dtype=np.float64)
 
 
@@ -103,6 +109,72 @@ def build_eight_thruster_matrix() -> np.ndarray:
 
 B_SIDE_THRUSTERS = build_side_thruster_matrix()
 B_EIGHT_THRUSTERS = build_eight_thruster_matrix()
+# Precompute regularized pseudo-inverse for 5-DOF wrench [Y, Z, K, M, N] -> 8 symmetrical bays
+_B8_YZKMN = B_EIGHT_THRUSTERS[1:6, :]
+_B8_PINV_YZKMN = np.linalg.pinv(_B8_YZKMN)
+
+
+def euler_to_quat(roll: float, pitch: float, yaw: float) -> np.ndarray:
+    """Convert NED ZYX Euler angles (rad) to unit quaternion [w, x, y, z]."""
+    cr, sr = np.cos(0.5 * roll), np.sin(0.5 * roll)
+    cp, sp = np.cos(0.5 * pitch), np.sin(0.5 * pitch)
+    cy, sy = np.cos(0.5 * yaw), np.sin(0.5 * yaw)
+    q = np.array([
+        cr * cp * cy + sr * sp * sy,
+        sr * cp * cy - cr * sp * sy,
+        cr * sp * cy + sr * cp * sy,
+        cr * cp * sy - sr * sp * cy,
+    ], dtype=np.float64)
+    n = np.linalg.norm(q)
+    return q / max(n, 1e-12)
+
+
+def quat_to_rot(q: np.ndarray) -> np.ndarray:
+    """Convert unit quaternion [w, x, y, z] to 3x3 body-to-NED rotation matrix."""
+    w, x, y, z = q
+    return np.array([
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
+        [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
+        [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
+    ], dtype=np.float64)
+
+
+def quat_to_euler(q: np.ndarray) -> np.ndarray:
+    """Extract NED ZYX Euler [roll, pitch, yaw] from unit quaternion [w, x, y, z]."""
+    w, x, y, z = q
+    sinr_cosp = 2.0 * (w * x + y * z)
+    cosr_cosp = 1.0 - 2.0 * (x * x + y * y)
+    roll = np.arctan2(sinr_cosp, cosr_cosp)
+    sinp = np.clip(2.0 * (w * y - z * x), -1.0, 1.0)
+    pitch = np.arcsin(sinp)
+    siny_cosp = 2.0 * (w * z + x * y)
+    cosy_cosp = 1.0 - 2.0 * (y * y + z * z)
+    yaw = np.arctan2(siny_cosp, cosy_cosp)
+    return np.array([roll, pitch, yaw], dtype=np.float64)
+
+
+def quat_mul(q1: np.ndarray, q2: np.ndarray) -> np.ndarray:
+    """Hamilton product of two [w, x, y, z] quaternions."""
+    w1, x1, y1, z1 = q1
+    w2, x2, y2, z2 = q2
+    return np.array([
+        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+    ], dtype=np.float64)
+
+
+def quat_attitude_error_body(q_cur: np.ndarray, q_des: np.ndarray) -> np.ndarray:
+    """Compute shortest-arc body-frame rotational error vector [ex, ey, ez] from q_cur to q_des."""
+    R_cur = quat_to_rot(q_cur)
+    R_des = quat_to_rot(q_des)
+    R_err = R_cur.T @ R_des
+    return 0.5 * np.array([
+        R_err[2, 1] - R_err[1, 2],
+        R_err[0, 2] - R_err[2, 0],
+        R_err[1, 0] - R_err[0, 1],
+    ], dtype=np.float64)
 
 REF_RHO = 1025.0          # Reference seawater density (kg/m^3)
 REF_TEMP_C = 15.0         # Reference water temperature (deg C)
@@ -452,69 +524,92 @@ def allocate_actuators(
     control = np.array([aft_rpm, lat_cmd, fins[0], fins[1], fins[2], fins[3]], dtype=np.float64)
     tau_base = compute_actuator_forces(nu_r, control, rho, side_fan_thrust=0.0)
 
-    # 4. Exact [Y, N] Fore/Aft Horizontal Side Fan Allocation on B_side (+0.42 m fore, -0.42 m aft)
-    low_speed_yaw_req = float(np.clip(tau_des[5] - tau_base[5], -58.8 if enable_side_fans else -12.0, 58.8 if enable_side_fans else 12.0))
-    if enable_side_fans:
+    # 4 & 5. Symmetrical 8-Thruster Circumferential Allocation (B_EIGHT_THRUSTERS, 4 bays x 90 deg x 2 axial)
+    # 4fan fallback keeps purely horizontal equatorial Sway/Yaw subset when legacy mode requested
+    req_heave = float(tau_des[2])
+    req_roll_rem = float(tau_des[3] - tau_base[3])
+    req_pitch_rem = float(tau_des[4] - tau_base[4])
+    req_yaw_rem = float(tau_des[5] - tau_base[5])
+    vert_fan_rpms = np.zeros(4, dtype=np.float64)
+    tau_vert = np.zeros(6, dtype=np.float64)
+    tau_side = np.zeros(6, dtype=np.float64)
+    side_fan_rpms = np.zeros(4, dtype=np.float64)
+    side_fan_cmd = 0.0
+    side_fan_rpm = 0.0
+    tau_nozzle_yaw = 0.0
+
+    if enable_side_fans and actuator_config == "8fan":
+        inv_decay = 1.0 / max(side_decay, 0.30)
+        # Solve 5-DOF wrench [Y, Z, K, M, N] across symmetrical 8 circumferential bays with balanced authority
+        w_rot = np.array([0.0, 0.0, req_roll_rem, req_pitch_rem, req_yaw_rem], dtype=np.float64) * inv_decay
+        f_rot = _B8_PINV_YZKMN @ w_rot
+        att_budget = 0.55 * SIDE_FAN_PER_UNIT_MAX
+        max_rot = float(np.max(np.abs(f_rot)))
+        if max_rot > att_budget:
+            f_rot = f_rot * (att_budget / max_rot)
+
+        w_trans = np.array([rem_sway, req_heave, 0.0, 0.0, 0.0], dtype=np.float64) * inv_decay
+        f_trans = _B8_PINV_YZKMN @ w_trans
+        f_tot_raw = f_rot + f_trans
+        max_tot = float(np.max(np.abs(f_tot_raw)))
+        if max_tot > SIDE_FAN_PER_UNIT_MAX:
+            f_tot_raw = f_tot_raw * (SIDE_FAN_PER_UNIT_MAX / max_tot)
+
+        f_all_cmd = np.where(np.abs(f_tot_raw) < 0.05, 0.0, f_tot_raw)
+        tau_eight = B_EIGHT_THRUSTERS @ (f_all_cmd * side_decay)
+        tau_side = tau_eight
+        yaw_deficit = float(np.clip(req_yaw_rem - float(tau_eight[5]), -38.5, 38.5))
+        tau_nozzle_yaw = yaw_deficit
+
+        all_rpms = (f_all_cmd / SIDE_FAN_PER_UNIT_MAX) * SIDE_FAN_MAX_RPM
+        side_fan_rpms = all_rpms[0:4]
+        vert_fan_rpms = all_rpms[4:8]
+        side_fan_cmd = float(np.sum(np.abs(f_all_cmd)))
+        side_fan_rpm = float(np.mean(np.abs(all_rpms)))
+    elif enable_side_fans:
         inv_decay = 1.0 / max(side_decay, 0.2)
+        low_speed_yaw_req = float(np.clip(req_yaw_rem, -58.8, 58.8))
         tot_y_cmd = rem_sway * inv_decay
         tot_n_cmd = low_speed_yaw_req * inv_decay
         lever_span = SIDE_FAN_X_FWD - SIDE_FAN_X_AFT
-        pair_cap = 2.0 * SIDE_FAN_PER_UNIT_MAX
+        pair_cap = 2.0 * SIDE_FAN_PER_UNIT_MAX * _INV_SQRT2
         f_sway_common = float(np.clip(0.5 * tot_y_cmd, -pair_cap, pair_cap))
         yaw_headroom = pair_cap - abs(f_sway_common)
         f_yaw_diff = float(np.clip(tot_n_cmd / lever_span, -yaw_headroom, yaw_headroom))
-        f_fwd_pair = f_sway_common + f_yaw_diff
-        f_aft_pair = f_sway_common - f_yaw_diff
-        f_side_cmd = np.array([0.5 * f_fwd_pair, 0.5 * f_aft_pair, 0.5 * f_fwd_pair, 0.5 * f_aft_pair], dtype=np.float64)
-        f_side_cmd = np.where(np.abs(f_side_cmd) < 0.05, 0.0, f_side_cmd)
-        tau_side = B_SIDE_THRUSTERS @ (f_side_cmd * side_decay)
-        yaw_deficit = low_speed_yaw_req - float(tau_side[5])
-        tau_nozzle_yaw = float(np.clip(yaw_deficit, -38.5, 38.5))
-        side_fan_rpms = (f_side_cmd / SIDE_FAN_PER_UNIT_MAX) * SIDE_FAN_MAX_RPM
-        side_fan_cmd = float(np.sum(f_side_cmd))
-        side_fan_rpm = float(np.mean(side_fan_rpms))
-    else:
-        tau_side = np.zeros(6, dtype=np.float64)
-        tau_nozzle_yaw = low_speed_yaw_req
-        side_fan_rpms = np.zeros(4, dtype=np.float64)
-        side_fan_cmd = 0.0
-        side_fan_rpm = 0.0
-
-    # 5. Optional 4x Vertical Hover/Attitude Thrusters (8fan configuration -> full rank 6)
-    vert_fan_rpms = np.zeros(4, dtype=np.float64)
-    tau_vert = np.zeros(6, dtype=np.float64)
-    req_heave = float(tau_des[2])
-    req_roll_rem = float(tau_des[3] - tau_base[3] - tau_side[3])
-    req_pitch_rem = float(tau_des[4] - tau_base[4] - tau_side[4])
-    if enable_side_fans and actuator_config == "8fan":
-        inv_decay = 1.0 / max(side_decay, 0.25)
-        fz = 0.25 * (req_heave * inv_decay)
-        fk = (req_roll_rem * inv_decay) / (4.0 * VERT_FAN_Y_OFFSET)
-        fm = (req_pitch_rem * inv_decay) / (4.0 * SIDE_FAN_X_FWD)
-        # Prioritize Roll/Pitch upright authority over pure heave if combined thrust clips +/-35N
-        f_att = np.array([-fk - fm, -fk + fm, fk - fm, fk + fm], dtype=np.float64)
-        max_att = float(np.max(np.abs(f_att)))
-        if max_att > VERT_FAN_PER_UNIT_MAX:
-            f_att = f_att * (VERT_FAN_PER_UNIT_MAX / max_att)
-        max_heave_room = float(np.min(VERT_FAN_PER_UNIT_MAX - np.abs(f_att)))
-        fz_clamped = float(np.clip(fz, -max_heave_room, max_heave_room))
-        f_vert_raw = f_att + fz_clamped
-        f_vert_cmd = np.where(np.abs(f_vert_raw) < 0.05, 0.0, f_vert_raw)
-        tau_vert = B_EIGHT_THRUSTERS[:, 4:8] @ (f_vert_cmd * side_decay)
-        vert_fan_rpms = (f_vert_cmd / VERT_FAN_PER_UNIT_MAX) * SIDE_FAN_MAX_RPM
-    else:
-        # 4fan fallback: physical fin/nozzle heave deflection when underway (limited when stationary)
+        # Drive Lower & Upper Port/Stbd equally in Y to cancel net Z heave
+        fy_pair_vec = np.array([f_sway_common + f_yaw_diff, f_sway_common - f_yaw_diff])
+        f_eight_4 = np.array([
+            -0.5 * fy_pair_vec[0] / _INV_SQRT2,
+            -0.5 * fy_pair_vec[1] / _INV_SQRT2,
+            -0.5 * fy_pair_vec[0] / _INV_SQRT2,
+            -0.5 * fy_pair_vec[1] / _INV_SQRT2,
+             0.5 * fy_pair_vec[0] / _INV_SQRT2,
+             0.5 * fy_pair_vec[1] / _INV_SQRT2,
+             0.5 * fy_pair_vec[0] / _INV_SQRT2,
+             0.5 * fy_pair_vec[1] / _INV_SQRT2,
+        ], dtype=np.float64) * 0.5
+        f_eight_4 = np.clip(f_eight_4, -SIDE_FAN_PER_UNIT_MAX, SIDE_FAN_PER_UNIT_MAX)
+        f_eight_4 = np.where(np.abs(f_eight_4) < 0.05, 0.0, f_eight_4)
+        tau_side = B_EIGHT_THRUSTERS @ (f_eight_4 * side_decay)
+        tau_nozzle_yaw = float(np.clip(low_speed_yaw_req - float(tau_side[5]), -38.5, 38.5))
+        side_fan_rpms = (f_eight_4[0:4] / SIDE_FAN_PER_UNIT_MAX) * SIDE_FAN_MAX_RPM
+        vert_fan_rpms = (f_eight_4[4:8] / SIDE_FAN_PER_UNIT_MAX) * SIDE_FAN_MAX_RPM
+        side_fan_cmd = float(np.sum(np.abs(f_eight_4)))
+        side_fan_rpm = float(np.mean(np.abs(side_fan_rpms)))
         prop_flow_heave = 20.0 + 25.0 * min(abs(aft_rpm) / 800.0, 1.0)
-        max_heave_4 = prop_flow_heave if enable_side_fans else 25.0
-        tau_vert[2] = float(np.clip(req_heave, -max_heave_4, max_heave_4))
+        tau_vert[2] = float(np.clip(req_heave, -prop_flow_heave, prop_flow_heave))
+    else:
+        tau_nozzle_yaw = float(np.clip(req_yaw_rem, -12.0, 12.0))
+        tau_vert[2] = float(np.clip(req_heave, -25.0, 25.0))
 
     tau_actual = tau_base + tau_side + tau_vert
     tau_actual[5] += tau_nozzle_yaw
 
     sat_surge = abs(float(tau_des[0])) / max_surge_n
-    sat_sway = abs(req_sway) / max_lat_eff
+    max_eight_lat = 8.0 * SIDE_FAN_PER_UNIT_MAX * _INV_SQRT2 * side_decay
+    sat_sway = abs(req_sway) / max(max_tunnel_eff + (max_eight_lat if enable_side_fans else 0.0), 1e-6)
     sat_fins = 0.0 if (enable_side_fans and actuator_config == "8fan" and speed_sq < 0.6) else (float(np.max(np.abs(fins_raw))) / MAX_FIN_ANGLE if speed_sq > 1.0 else 0.0)
-    sat_heave = abs(req_heave) / max(4.0 * VERT_FAN_PER_UNIT_MAX * side_decay, 35.0)
+    sat_heave = abs(req_heave) / max(max_eight_lat, 35.0)
     saturation = float(np.clip(max(sat_surge, sat_sway, sat_fins, sat_heave), 0.0, 2.0))
 
     return {

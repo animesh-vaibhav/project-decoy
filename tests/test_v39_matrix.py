@@ -21,8 +21,8 @@ def test_v39_calm_equilibrium_and_zero_rpm():
         be.step(add_sensor_noise=False)
     assert be.current_x[2] == pytest.approx(50.0, abs=0.02)
     assert abs(be.last_aft_rpm) == 0.0
-    assert np.all(np.abs(be.last_side_fan_rpms) == 0.0)
-    # 2.47 N positive buoyancy at 50m (rho=1026.4) corresponds to <= 35 RPM vertical trim
+    # 2.47 N passive buoyancy at 50m (rho=1026.4) trims gently <= 25 RPM (~1%) across symmetrical 8 canted bays
+    assert np.all(np.abs(be.last_side_fan_rpms) <= 25.0)
     assert np.all(np.abs(be.last_vert_fan_rpms) <= 35.0)
 
 
@@ -123,7 +123,7 @@ def test_v39_waterline_flotation_and_solid_seabed_collision():
 
     be_bed = AUVSimulationBackend(dt=0.05, enable_onnx_diag=False)
     be_bed.wave_height = 0.0
-    be_bed.apply_ui_payload({"seabed_depth_m": 11.0, "init_z": 9.5, "target_z": 18.0})
+    be_bed.apply_ui_payload({"seabed_depth_m": 11.0, "init_z": 9.5, "guidance_mode": "manual", "manual_heave": 1.0})
     for _ in range(240):
         be_bed.step(add_sensor_noise=False)
     z_contact = 11.0 - SEABED_CLEARANCE_M
@@ -149,5 +149,5 @@ def test_v39_inspection_isolation_and_8fan_rank_and_ext_packet():
 
     sv8 = np.linalg.svd(fossen.B_EIGHT_THRUSTERS, compute_uv=False)
     sv4 = np.linalg.svd(fossen.B_SIDE_THRUSTERS, compute_uv=False)
-    assert int(np.sum(sv4 > 1e-6)) == 2
+    assert int(np.sum(sv4 > 1e-6)) == 4
     assert int(np.sum(sv8 > 1e-6)) == 5
