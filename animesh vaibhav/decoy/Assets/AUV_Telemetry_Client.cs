@@ -447,11 +447,21 @@ public class AUV_Telemetry_Client : MonoBehaviour
         lastDotPos = Vector3.positiveInfinity;
     }
 
+    /// <summary>
+    /// Map right-handed NED world position [x_North, y_East, z_Down] (m)
+    /// into left-handed Unity world space [X=East, Y=-Down (Up), Z=North] (m).
+    /// Note: Sea surface lies at Y = 0 and seabeds lie at negative Y.
+    /// </summary>
     public static Vector3 NedToUnityPosition(float xNorth, float yEast, float zDown)
     {
         return new Vector3(yEast, -zDown, xNorth);
     }
 
+    /// <summary>
+    /// Map ZYX NED Euler attitude (roll phi, pitch theta, yaw psi in rad) to a Unity Quaternion.
+    /// Aligns Unity +Z forward with body-X surge and Unity +Y up with body-up (-Z_body).
+    /// Note: For near-vertical (+90 deg) sonar pitch maneuvers, prefer NedQuatToUnityRotation.
+    /// </summary>
     public static Quaternion NedToUnityRotation(float phi, float theta, float psi)
     {
         float cPhi = Mathf.Cos(phi);

@@ -6,13 +6,14 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 
 /// <summary>
-/// V3.5 UI Toolkit Dashboard controller managing:
-/// - 4 Guidance modes (Pos XYZ, Vel UVW, Orient RPY, Manual 6-DOF)
+/// V4.2 Apple-Inspired Dark Frosted Glassmorphism UI Toolkit Dashboard controller managing:
+/// - 4 Guidance modes (Pos XYZ, Vel UVW, Orient RPY, Manual 6-DOF) + Patrol / Survey / Waypoint suite
+/// - 8-Fan / 4-Fan propulsion selector & gimbal-lock-free Vertical Sonar-Up (+90 deg) mode
 /// - Bi-directional Slider <-> FloatField direct numeric entry (without keyboard-hijack)
 /// - Polar + Cartesian Ocean Current controls, Waves & CTD properties
 /// - 4 Persistent Environment Scenes (Open Ocean, Shallow Sea, Deep Abyss, Inspect Lab)
 /// - 6-Zone CAD Hardware Component Inspector, 3D Engineering Vectors, F1 Presentation Mode
-/// - Live Telemetry Recording & Replay (60s ring) and 3 Painter2D graphs
+/// - Synchronized Reset (clears active path mode -> Waypoint), Live Replay (60s), and 3 Painter2D graphs
 /// </summary>
 public class AUVDashboardController : MonoBehaviour
 {

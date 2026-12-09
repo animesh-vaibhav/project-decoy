@@ -98,7 +98,13 @@ def build_side_thruster_matrix() -> np.ndarray:
 
 
 def build_eight_thruster_matrix() -> np.ndarray:
-    """Build full 6x8 effectiveness matrix B_8 = [B_side_horiz (4), B_vert (4)] (rank 5 -> 6 with prop)."""
+    """
+    Build full 6x8 body-frame wrench effectiveness matrix B_8 = [B_side_horiz (4), B_vert (4)].
+    Units: [FX, FY, FZ (N); TX, TY, TZ (N*m)] per unit thrust (N) across the 8 ducted side bays.
+    Columns 0..3 represent Lower Port/Stbd pairs; columns 4..7 represent Upper Port/Stbd pairs
+    at x = +/-0.42 m and 45/135/225/315 deg circumferential angles (r = 0.304 m). Combined with
+    the rear axial thruster (+X), the 9-unit propulsion suite achieves full 6-DOF control rank.
+    """
     b_eight = np.zeros((6, 8), dtype=np.float64)
     b_eight[:, 0:4] = build_side_thruster_matrix()
     for idx in range(4):

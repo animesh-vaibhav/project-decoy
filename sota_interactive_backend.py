@@ -707,8 +707,15 @@ class AUVSimulationBackend:
 
     def compute_do_mpc(self, x_clean: np.ndarray, rho: float) -> np.ndarray:
         """
-        Compute cascaded Adaptive ILOS guidance + DO-MPC generalized command, then map onto
-        physical actuators (main prop, tunnel thruster, 4H/8-fan ducted thrusters, X-stern fins, VBS).
+        Compute cascaded Adaptive ILOS guidance + DO-MPC generalized acceleration command, then map
+        onto the 9-unit propulsion suite + X-stern fins + Variable Buoyancy System (VBS).
+
+        Frames & units:
+          - x_clean[0:3]: Inertial NED position [N, E, D] in meters (D > 0 underwater).
+          - x_clean[3:6]: ZYX Euler attitude [roll, pitch, yaw] in radians.
+          - x_clean[6:9]: Body-fixed linear velocity [u_surge, v_sway, w_heave] in m/s.
+          - x_clean[9:12]: Body-fixed angular rates [p, q, r] in rad/s.
+          - Returned tau_cmd: [X, Y, Z (N), K, M, N (N*m)] bounded within actuator limits.
         """
         eta = x_clean[0:6]
         nu = x_clean[6:12]
