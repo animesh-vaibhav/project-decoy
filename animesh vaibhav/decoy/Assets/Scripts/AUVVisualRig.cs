@@ -309,9 +309,7 @@ public class AUVVisualRig : MonoBehaviour
         strobeLightGo.transform.SetParent(strobeObj.transform, false);
         dorsalStrobe = strobeLightGo.AddComponent<Light>();
         dorsalStrobe.type = LightType.Point;
-        dorsalStrobe.color = new Color(0.28f, 0.86f, 0.96f);
-        dorsalStrobe.range = 2.6f;
-        dorsalStrobe.intensity = 0.28f;
+        dorsalStrobe.enabled = false; // Zero visible bare point-light dot/glare; frosted emblem only
 
         // Twin Forward Exploration Headlights (Port/Stbd recessed forward housings)
         GameObject hlPortGo = new GameObject("Bow_Headlight_Port");
@@ -826,23 +824,23 @@ public class AUVVisualRig : MonoBehaviour
     {
         float s = Mathf.Clamp(lightIntensityScale, 0.2f, 2.0f);
         bool underwaterLights = !inspectionModeIsolated;
-        if (headlightPortSpot != null) { headlightPortSpot.enabled = headlightEnabled && underwaterLights; headlightPortSpot.intensity = 10.5f * s; }
-        if (headlightStbdSpot != null) { headlightStbdSpot.enabled = headlightEnabled && underwaterLights; headlightStbdSpot.intensity = 10.5f * s; }
+        if (headlightPortSpot != null) { headlightPortSpot.enabled = headlightEnabled && underwaterLights; headlightPortSpot.intensity = 3.2f * s; headlightPortSpot.range = 28f; }
+        if (headlightStbdSpot != null) { headlightStbdSpot.enabled = headlightEnabled && underwaterLights; headlightStbdSpot.intensity = 3.2f * s; headlightStbdSpot.range = 28f; }
         if (interiorFillLight != null) interiorFillLight.enabled = false;
-        if (undersideSpotLight != null) { undersideSpotLight.enabled = undersideLightEnabled && underwaterLights; undersideSpotLight.intensity = 14.0f * s; undersideSpotLight.range = 32f; }
+        if (undersideSpotLight != null) { undersideSpotLight.enabled = undersideLightEnabled && underwaterLights; undersideSpotLight.intensity = 12.0f * s; undersideSpotLight.range = 28f; }
         if (searchSpotLight != null)
         {
             searchSpotLight.enabled = searchlightEnabled && underwaterLights;
             searchSpotLight.transform.localPosition = new Vector3(0f, -0.35f, 0.70f);
-            searchSpotLight.transform.localRotation = Quaternion.Euler(82f, 0f, 0f);
-            searchSpotLight.intensity = 34.0f * s;
-            searchSpotLight.range = 64f;
-            searchSpotLight.spotAngle = 42f;
+            searchSpotLight.transform.localRotation = Quaternion.Euler(84f, 0f, 0f);
+            searchSpotLight.intensity = 38.0f * s;
+            searchSpotLight.range = 76f;
+            searchSpotLight.spotAngle = 46f;
         }
-        Color ledCol = interiorLightEnabled ? new Color(0.32f, 0.56f, 0.66f) * s : Color.black;
+        Color ledCol = interiorLightEnabled ? new Color(0.24f, 0.38f, 0.44f) * s : Color.black;
         if (interiorLedStripRenderer != null) SetRendererEmission(interiorLedStripRenderer, ledCol);
-        if (internalKeelLedRenderer != null) SetRendererEmission(internalKeelLedRenderer, ledCol * 0.9f);
-        if (internalRingLedRenderer != null) SetRendererEmission(internalRingLedRenderer, ledCol * 0.85f);
+        if (internalKeelLedRenderer != null) SetRendererEmission(internalKeelLedRenderer, ledCol * 0.90f);
+        if (internalRingLedRenderer != null) SetRendererEmission(internalRingLedRenderer, ledCol * 0.75f);
     }
 
     public void SetSeabedDepth(float seabedDepthMeters)
@@ -950,12 +948,9 @@ public class AUVVisualRig : MonoBehaviour
         }
         if (distantLod) return;
 
-        // Calm steady diffused indicators (no flashing point-light strobe)
-        if (dorsalStrobe != null)
-        {
-            dorsalStrobe.intensity = 0.06f * lightIntensityScale;
-            SetRendererEmission(strobeRenderer, new Color(0.10f, 0.34f, 0.42f) * lightIntensityScale);
-        }
+        // Frosted static optical indicator (no point-light sphere glare)
+        if (dorsalStrobe != null) dorsalStrobe.enabled = false;
+        SetRendererEmission(strobeRenderer, new Color(0.10f, 0.34f, 0.42f) * lightIntensityScale);
         if (pcbLedRenderer != null)
         {
             SetRendererEmission(pcbLedRenderer, interiorLightEnabled ? new Color(0.12f, 0.55f, 0.28f) : Color.black);
@@ -1102,12 +1097,16 @@ public class AUVVisualRig : MonoBehaviour
 
         if (waypointBeacon != null)
         {
-            float s = 0.32f + 0.04f * Mathf.Sin(Time.time * 3.2f);
+            float s = 0.24f + 0.03f * Mathf.Sin(Time.time * 3.2f);
             waypointBeacon.localScale = Vector3.one * s;
             if (plumbLine != null)
             {
-                plumbLine.SetPosition(0, waypointBeacon.position);
-                plumbLine.SetPosition(1, new Vector3(waypointBeacon.position.x, GetSeabedY(), waypointBeacon.position.z));
+                plumbLine.enabled = waypointBeacon.gameObject.activeSelf && !inspectionModeIsolated;
+                if (plumbLine.enabled)
+                {
+                    plumbLine.SetPosition(0, waypointBeacon.position);
+                    plumbLine.SetPosition(1, new Vector3(waypointBeacon.position.x, GetSeabedY(), waypointBeacon.position.z));
+                }
             }
         }
     }
@@ -1226,18 +1225,18 @@ public class AUVVisualRig : MonoBehaviour
         if (wp != null)
         {
             waypointBeacon = wp.transform;
-            Material wpMat = MakeLitMat(litShader, new Color(0.1f, 0.9f, 1.0f), 0.1f, 0.8f);
+            Material wpMat = MakeLitMat(litShader, new Color(0.32f, 0.84f, 0.64f), 0.1f, 0.4f);
             wpMat.EnableKeyword("_EMISSION");
-            wpMat.SetColor("_EmissionColor", new Color(0.15f, 1.6f, 2.2f));
+            wpMat.SetColor("_EmissionColor", new Color(0.14f, 0.45f, 0.34f));
             var mr = wp.GetComponent<MeshRenderer>();
             if (mr != null) mr.sharedMaterial = wpMat;
 
             plumbLine = wp.GetComponent<LineRenderer>() ?? wp.AddComponent<LineRenderer>();
             plumbLine.positionCount = 2;
-            plumbLine.startWidth = 0.028f;
-            plumbLine.endWidth = 0.028f;
+            plumbLine.startWidth = 0.022f;
+            plumbLine.endWidth = 0.022f;
             Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
-            if (unlit != null) plumbLine.sharedMaterial = new Material(unlit) { color = new Color(0.1f, 0.85f, 1.0f, 0.45f) };
+            if (unlit != null) plumbLine.sharedMaterial = new Material(unlit) { color = new Color(0.32f, 0.84f, 0.64f, 0.38f) };
         }
 
         if (client != null && client.ukfMarker == null)
@@ -1248,10 +1247,10 @@ public class AUVVisualRig : MonoBehaviour
                 ukfGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 ukfGo.name = "UKF_Estimate_Marker";
                 SafeDestroy(ukfGo.GetComponent<Collider>());
-                ukfGo.transform.localScale = Vector3.one * 0.13f;
-                Material ukfMat = MakeLitMat(litShader, new Color(0.2f, 1.0f, 0.7f), 0.0f, 0.7f);
+                ukfGo.transform.localScale = Vector3.one * 0.10f;
+                Material ukfMat = MakeLitMat(litShader, new Color(0.65f, 0.86f, 0.78f), 0.0f, 0.3f);
                 ukfMat.EnableKeyword("_EMISSION");
-                ukfMat.SetColor("_EmissionColor", new Color(0.1f, 1.4f, 0.8f));
+                ukfMat.SetColor("_EmissionColor", new Color(0.12f, 0.32f, 0.26f));
                 ukfGo.GetComponent<MeshRenderer>().sharedMaterial = ukfMat;
             }
             client.ukfMarker = ukfGo.transform;

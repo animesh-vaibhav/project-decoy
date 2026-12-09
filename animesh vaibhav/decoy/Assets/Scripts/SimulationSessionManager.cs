@@ -203,6 +203,7 @@ public class SimulationSessionManager : MonoBehaviour
     {
         Camera cam = cameraOrbit != null ? cameraOrbit.GetComponent<Camera>() : Camera.main;
         if (telemetryClient == null) return;
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
 
         if (sceneName == "CoastalShowcase")
         {
@@ -211,6 +212,8 @@ public class SimulationSessionManager : MonoBehaviour
             RenderSettings.ambientEquatorColor = new Color(0.14f, 0.44f, 0.56f);
             RenderSettings.fogColor = new Color(0.06f, 0.38f, 0.50f);
             RenderSettings.fogDensity = 0.012f;
+            GameObject dirLightObj = GameObject.Find("Directional Light");
+            if (dirLightObj != null && dirLightObj.TryGetComponent<Light>(out Light dl) && dl.intensity > 1.35f) dl.intensity = 1.25f;
             telemetryClient.SetSceneBoundaries(11f, false);
             telemetryClient.SyncDepthForSceneSwitch(4.5f, 0.55f, 9.75f);
             if (visualRig != null) visualRig.SetInspectionIsolation(false);
@@ -219,13 +222,20 @@ public class SimulationSessionManager : MonoBehaviour
         }
         else if (sceneName == "DeepUnderwater")
         {
-            if (cam != null) { cam.backgroundColor = new Color(0.014f, 0.062f, 0.125f); cam.clearFlags = CameraClearFlags.SolidColor; }
-            RenderSettings.ambientSkyColor = new Color(0.10f, 0.22f, 0.34f);
-            RenderSettings.ambientEquatorColor = new Color(0.04f, 0.12f, 0.20f);
-            RenderSettings.fogColor = new Color(0.012f, 0.055f, 0.11f);
-            RenderSettings.fogDensity = 0.018f;
+            if (cam != null) { cam.backgroundColor = new Color(0.022f, 0.088f, 0.165f); cam.clearFlags = CameraClearFlags.SolidColor; }
+            RenderSettings.ambientSkyColor = new Color(0.22f, 0.40f, 0.56f);
+            RenderSettings.ambientEquatorColor = new Color(0.09f, 0.22f, 0.34f);
+            RenderSettings.ambientGroundColor = new Color(0.04f, 0.09f, 0.14f);
+            RenderSettings.fogColor = new Color(0.018f, 0.076f, 0.145f);
+            RenderSettings.fogDensity = 0.0105f;
+            GameObject dirLightObj = GameObject.Find("Directional Light");
+            if (dirLightObj != null && dirLightObj.TryGetComponent<Light>(out Light dl))
+            {
+                dl.color = new Color(0.32f, 0.54f, 0.74f);
+                if (dl.intensity < 0.65f) dl.intensity = 0.65f;
+            }
             telemetryClient.SetSceneBoundaries(120f, false);
-            telemetryClient.SyncDepthForSceneSwitch(68f, 0.55f, 118.5f);
+            telemetryClient.SyncDepthForSceneSwitch(110f, 0.55f, 118.5f);
             if (visualRig != null) visualRig.SetInspectionIsolation(false);
             EnsureDeepEnvironmentLife();
             InspectZone(-1);
@@ -277,99 +287,32 @@ public class SimulationSessionManager : MonoBehaviour
 
     private void EnsureCoastalEnvironmentLife()
     {
-        if (GameObject.Find("V41_Coastal_Life") != null) return;
-        GameObject root = new GameObject("V41_Coastal_Life");
-        Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-        Material kelpMat = new Material(lit); kelpMat.SetColor("_BaseColor", new Color(0.14f, 0.52f, 0.28f)); kelpMat.SetFloat("_Smoothness", 0.30f);
-        Material coralMat = new Material(lit); coralMat.SetColor("_BaseColor", new Color(0.86f, 0.42f, 0.34f)); coralMat.SetFloat("_Smoothness", 0.25f);
-        Material shellMat = new Material(lit); shellMat.SetColor("_BaseColor", new Color(0.90f, 0.84f, 0.72f)); shellMat.SetFloat("_Smoothness", 0.38f);
-        for (int i = 0; i < 18; i++)
-        {
-            float ang = i * 0.38f;
-            float rad = 3.2f + (i % 5) * 2.4f;
-            float x = Mathf.Cos(ang) * rad;
-            float z = Mathf.Sin(ang) * rad;
-            if (i % 3 == 0)
-            {
-                var kelp = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-                kelp.name = $"SeaPlant_{i}";
-                Destroy(kelp.GetComponent<Collider>());
-                kelp.transform.SetParent(root.transform, false);
-                kelp.transform.position = new Vector3(x, -10.35f, z);
-                kelp.transform.localScale = new Vector3(0.14f, 0.75f + (i % 2) * 0.4f, 0.08f);
-                kelp.transform.rotation = Quaternion.Euler(8f * Mathf.Sin(i), i * 35f, 6f);
-                kelp.GetComponent<Renderer>().sharedMaterial = kelpMat;
-            }
-            else if (i % 3 == 1)
-            {
-                var coral = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                coral.name = $"CoralCluster_{i}";
-                Destroy(coral.GetComponent<Collider>());
-                coral.transform.SetParent(root.transform, false);
-                coral.transform.position = new Vector3(x, -10.78f, z);
-                coral.transform.localScale = new Vector3(0.55f, 0.32f, 0.48f);
-                coral.GetComponent<Renderer>().sharedMaterial = coralMat;
-            }
-            else
-            {
-                var shell = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                shell.name = $"Clamshell_{i}";
-                Destroy(shell.GetComponent<Collider>());
-                shell.transform.SetParent(root.transform, false);
-                shell.transform.position = new Vector3(x, -10.94f, z);
-                shell.transform.localScale = new Vector3(0.28f, 0.04f, 0.24f);
-                shell.transform.rotation = Quaternion.Euler(0f, i * 42f, 12f);
-                shell.GetComponent<Renderer>().sharedMaterial = shellMat;
-            }
-        }
+        GameObject existing = GameObject.Find("V42_Coastal_Biome");
+        if (existing != null) return;
+        GameObject old = GameObject.Find("V41_Coastal_Life");
+        if (old != null) Destroy(old);
+        GameObject root = new GameObject("V42_Coastal_Biome");
+        EnvironmentLifeBuilder.BuildCoastalBiome(root.transform);
     }
 
     private void EnsureNormalSeaLife()
     {
-        if (GameObject.Find("V41_NormalSea_Details") != null) return;
-        GameObject root = new GameObject("V41_NormalSea_Details");
-        Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-        Material stoneMat = new Material(lit); stoneMat.SetColor("_BaseColor", new Color(0.22f, 0.28f, 0.32f)); stoneMat.SetFloat("_Smoothness", 0.16f);
-        for (int i = 0; i < 8; i++)
-        {
-            float ang = i * 0.78f;
-            float rad = 6f + (i % 4) * 4.5f;
-            var boulder = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            boulder.name = $"Pelagic_Seabed_Rock_{i}";
-            Destroy(boulder.GetComponent<Collider>());
-            boulder.transform.SetParent(root.transform, false);
-            boulder.transform.position = new Vector3(Mathf.Cos(ang) * rad, -74.3f, Mathf.Sin(ang) * rad);
-            boulder.transform.localScale = new Vector3(2.2f, 1.1f, 1.8f);
-            boulder.GetComponent<Renderer>().sharedMaterial = stoneMat;
-        }
+        GameObject existing = GameObject.Find("V42_NormalSea_Biome");
+        if (existing != null) return;
+        GameObject old = GameObject.Find("V41_NormalSea_Details");
+        if (old != null) Destroy(old);
+        GameObject root = new GameObject("V42_NormalSea_Biome");
+        EnvironmentLifeBuilder.BuildNormalSeaBiome(root.transform);
     }
 
     private void EnsureDeepEnvironmentLife()
     {
-        if (GameObject.Find("V41_Deep_Vents") != null) return;
-        GameObject root = new GameObject("V41_Deep_Vents");
-        Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-        Material basalt = new Material(lit); basalt.SetColor("_BaseColor", new Color(0.14f, 0.18f, 0.23f)); basalt.SetFloat("_Smoothness", 0.20f);
-        Material tubeGlow = new Material(lit); tubeGlow.SetColor("_BaseColor", new Color(0.18f, 0.62f, 0.68f)); tubeGlow.EnableKeyword("_EMISSION"); tubeGlow.SetColor("_EmissionColor", new Color(0.08f, 0.36f, 0.42f));
-        for (int i = 0; i < 6; i++)
-        {
-            float a = i * 1.05f;
-            var vent = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            vent.name = $"Abyssal_Vent_{i}";
-            Destroy(vent.GetComponent<Collider>());
-            vent.transform.SetParent(root.transform, false);
-            vent.transform.position = new Vector3(Mathf.Cos(a) * 9f, -118.5f, Mathf.Sin(a) * 9f);
-            vent.transform.localScale = new Vector3(0.85f, 1.8f, 0.85f);
-            vent.GetComponent<Renderer>().sharedMaterial = basalt;
-
-            var lip = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            lip.name = $"Vent_BioGlow_{i}";
-            Destroy(lip.GetComponent<Collider>());
-            lip.transform.SetParent(vent.transform, false);
-            lip.transform.localPosition = new Vector3(0f, 0.95f, 0f);
-            lip.transform.localScale = new Vector3(0.55f, 0.25f, 0.55f);
-            lip.GetComponent<Renderer>().sharedMaterial = tubeGlow;
-        }
+        GameObject existing = GameObject.Find("V42_Deep_Biome");
+        if (existing != null) return;
+        GameObject old = GameObject.Find("V41_Deep_Vents");
+        if (old != null) Destroy(old);
+        GameObject root = new GameObject("V42_Deep_Biome");
+        EnvironmentLifeBuilder.BuildDeepOceanBiome(root.transform);
     }
 
     private void EnsureInspectionDaytimeBackdrop()

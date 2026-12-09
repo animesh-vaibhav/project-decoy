@@ -104,20 +104,24 @@ Shader "Custom/SandySeabedCaustics"
                 float c = (OrganicSandCaustics(xz * 0.58, t) + 0.45 * OrganicSandCaustics(xz * 1.12 + 2.3, t * 1.25))
                         * _CausticsIntensity * ndotl;
 
-                half3 litCol = albedo * ((half3)mainLight.color * (half)ndotl + half3(0.24, 0.32, 0.34))
-                             + (half3)mainLight.color * (half)(saturate(c) * 0.45);
+                half3 litCol = albedo * ((half3)mainLight.color * (half)ndotl * 0.55h + half3(0.20, 0.27, 0.29))
+                             + (half3)mainLight.color * (half)(saturate(c) * 0.28);
                 #if defined(_ADDITIONAL_LIGHTS)
+                half3 addAccum = half3(0.0, 0.0, 0.0);
                 uint addCount = GetAdditionalLightsCount();
                 for (uint li = 0u; li < addCount; li++)
                 {
                     Light addL = GetAdditionalLight(li, IN.positionWS);
                     float diffA = saturate(dot(N, addL.direction));
-                    litCol += albedo * (half3)(addL.color * (addL.distanceAttenuation * (diffA * 1.15 + 0.18)));
+                    addAccum += (half3)(addL.color * (addL.distanceAttenuation * (diffA * 0.65 + 0.12)));
                 }
+                litCol += albedo * (addAccum / (1.0h + addAccum * 2.2h)) * 0.48h;
                 #endif
+                // Soft HDR shoulder keeps sunlit coastal sand & close spotlights cleanly below bloom blowout
+                litCol = litCol / (1.0h + max(litCol - half3(0.55, 0.55, 0.55), half3(0.0, 0.0, 0.0)) * 1.1h);
                 float dist = length(_WorldSpaceCameraPos - IN.positionWS);
-                float depthFog = 1.0 - exp(-dist * 0.022);
-                litCol = lerp(litCol, _WaterTint.rgb, (half)saturate(depthFog * 0.75));
+                float depthFog = 1.0 - exp(-dist * 0.016);
+                litCol = lerp(litCol, _WaterTint.rgb, (half)saturate(depthFog * 0.72));
                 litCol = MixFog(litCol, (half)IN.fogFactor);
                 return half4(litCol, 1.0);
             }

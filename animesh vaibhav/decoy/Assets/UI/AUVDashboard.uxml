@@ -4,7 +4,7 @@
         <!-- HEADER: Title, Connection, Envelope, Rate, Action Bar -->
         <ui:VisualElement name="top-bar" class="top-bar" picking-mode="Position">
             <ui:VisualElement class="top-left" picking-mode="Ignore">
-                <ui:Label text="MARINE DIGITAL TWIN V4.1" class="app-title" />
+                <ui:Label text="MARINE DIGITAL TWIN V4.2" class="app-title" />
                 <ui:Label name="lbl-status" text="WAITING (UDP 5006)" class="status-pill" />
                 <ui:Label name="lbl-envelope" text="NOMINAL" class="status-pill status-pill--connected" style="margin-left: 6px;" />
                 <ui:Label name="lbl-rate" text="-- Hz | -- ms" class="status-pill status-pill--muted" style="margin-left: 6px;" />
@@ -446,11 +446,11 @@
                     <ui:Label name="t-model" text="0.0 ms | 0.00ms/0.000" class="telem-val" />
                 </ui:VisualElement>
 
-                <ui:Label text="DEPTH (CYAN) VS TARGET (GREEN)" class="chart-caption" />
+                <ui:Label text="DEPTH (PEARL) VS TARGET (SAGE)" class="chart-caption" />
                 <ui:VisualElement name="chart-depth" class="sparkline-box" />
-                <ui:Label text="THRUST (TEAL) VS NDO DIST (AMBER)" class="chart-caption" />
+                <ui:Label text="THRUST (SAGE) VS NDO DIST (SLATE)" class="chart-caption" />
                 <ui:VisualElement name="chart-thrust" class="sparkline-box" />
-                <ui:Label text="POS ERR (CORAL) VS UKF ERR (MINT)" class="chart-caption" />
+                <ui:Label text="POS ERR (ROSE) VS UKF ERR (SILVER)" class="chart-caption" />
                 <ui:VisualElement name="chart-error" class="sparkline-box" />
             </ui:VisualElement>
         </ui:VisualElement>

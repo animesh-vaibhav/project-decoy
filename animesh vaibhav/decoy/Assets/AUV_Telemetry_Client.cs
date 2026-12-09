@@ -964,14 +964,17 @@ public class AUV_Telemetry_Client : MonoBehaviour
 
         if (waypointMarker != null)
         {
-            waypointMarker.gameObject.SetActive(!isReplaying && (guidanceMode == "position" || guidanceMode == "attitude"));
+            bool showWp = !isReplaying && !inspectionMode && (guidanceMode == "position" || guidanceMode == "attitude")
+                          && Vector3.Distance(unityWaypointPos, transform.position) > 0.72f;
+            waypointMarker.gameObject.SetActive(showWp);
             waypointMarker.position = unityWaypointPos;
         }
 
         if (ukfMarker != null)
         {
-            ukfMarker.gameObject.SetActive(showUkfMarker);
-            if (showUkfMarker) ukfMarker.position = ukfPos;
+            bool showUkf = showUkfMarker && !inspectionMode && Vector3.Distance(ukfPos, transform.position) > 0.72f;
+            ukfMarker.gameObject.SetActive(showUkf);
+            if (showUkf) ukfMarker.position = ukfPos;
         }
 
         UpdateBreadcrumbsAndTargetArc(targetPos, unityWaypointPos);

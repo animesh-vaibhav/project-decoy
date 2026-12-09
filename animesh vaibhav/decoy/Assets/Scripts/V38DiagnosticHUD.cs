@@ -48,35 +48,35 @@ public class V38DiagnosticHUD : MonoBehaviour
     {
         if (boxStyle != null) return;
         bgTex = new Texture2D(1, 1);
-        bgTex.SetPixel(0, 0, new Color(0.03f, 0.07f, 0.12f, 0.86f));
+        bgTex.SetPixel(0, 0, new Color(0.08f, 0.09f, 0.11f, 0.80f));
         bgTex.Apply();
 
         boxStyle = new GUIStyle(GUI.skin.box);
         boxStyle.normal.background = bgTex;
-        boxStyle.padding = new RectOffset(8, 8, 6, 6);
+        boxStyle.padding = new RectOffset(10, 10, 8, 8);
 
         headerStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 11,
             fontStyle = FontStyle.Bold,
-            normal = { textColor = new Color(0.35f, 0.90f, 1.0f) }
+            normal = { textColor = new Color(0.96f, 0.96f, 0.97f) }
         };
         labelStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 10,
-            normal = { textColor = new Color(0.88f, 0.94f, 0.98f) }
+            normal = { textColor = new Color(0.80f, 0.82f, 0.86f) }
         };
         okStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 10,
             fontStyle = FontStyle.Bold,
-            normal = { textColor = new Color(0.28f, 0.96f, 0.56f) }
+            normal = { textColor = new Color(0.35f, 0.83f, 0.60f) }
         };
         warnStyle = new GUIStyle(GUI.skin.label)
         {
             fontSize = 10,
             fontStyle = FontStyle.Bold,
-            normal = { textColor = new Color(1.0f, 0.42f, 0.36f) }
+            normal = { textColor = new Color(0.90f, 0.42f, 0.46f) }
         };
     }
 
@@ -94,7 +94,7 @@ public class V38DiagnosticHUD : MonoBehaviour
         float y = Screen.height - h - 10f;
 
         GUILayout.BeginArea(new Rect(x, y, w, h), boxStyle);
-        GUILayout.Label($"V3.8 DIAGNOSTIC HUD [F2] | Scene: {SceneManager.GetActiveScene().name}", headerStyle);
+        GUILayout.Label($"V4.2 DIAGNOSTIC HUD [F2] | Scene: {SceneManager.GetActiveScene().name}", headerStyle);
 
         string ageStr = s.lastPacketAgeSec >= 0f ? $"{s.lastPacketAgeSec * 1000f:F0}ms" : "NEVER";
         GUIStyle connStyle = s.connected ? okStyle : warnStyle;

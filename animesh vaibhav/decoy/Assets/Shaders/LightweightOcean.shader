@@ -198,16 +198,17 @@ Shader "Custom/LightweightOcean"
 
                 waterCol += (half3)mainLight.color * (half)(ndotl * 0.12);
                 #if defined(_ADDITIONAL_LIGHTS)
+                half3 addOcean = half3(0.0, 0.0, 0.0);
                 uint addCount = GetAdditionalLightsCount();
                 for (uint li = 0u; li < addCount; li++)
                 {
                     Light addL = GetAdditionalLight(li, IN.positionWS);
-                    float distSq = dot(addL.direction, addL.direction);
                     float diffA = saturate(abs(dot(N, addL.direction)) * 0.65 + 0.35);
                     float3 H_a = SafeNormalize(addL.direction + V);
-                    float specA = pow(saturate(dot(N, H_a)), 48.0) * 0.55;
-                    waterCol += (half3)(addL.color * (addL.distanceAttenuation * (diffA * 0.85 + specA)));
+                    float specA = pow(saturate(dot(N, H_a)), 48.0) * 0.42;
+                    addOcean += (half3)(addL.color * (addL.distanceAttenuation * (diffA * 0.65 + specA)));
                 }
+                waterCol += (addOcean / (1.0h + addOcean * 2.0h)) * 0.50h;
                 #endif
                 float crestFoam = smoothstep(0.80, 1.06, IN.crestFactor) * saturate(_WaveHeight * 0.55);
                 float shoreFoam = exp(-max(0.0, columnDepth - 0.15) * 1.8) * 0.65;

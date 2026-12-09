@@ -1,0 +1,49 @@
+{
+  "dataset_and_model": {
+    "dataset_rows": 250000,
+    "eval_rows": 2000,
+    "v1_rmse_6dof": [
+      2.9552,
+      4.9728,
+      2.5902,
+      3.2124,
+      31.1756,
+      104.2577
+    ],
+    "v2_rmse_6dof": [
+      3.1641,
+      3.4942,
+      1.5107,
+      2.0608,
+      31.4034,
+      104.2477
+    ],
+    "v1_r2_surge_yaw": [
+      0.99984,
+      -0.2035
+    ],
+    "v2_r2_surge_yaw": [
+      0.99982,
+      -0.20327
+    ],
+    "v1_mean_skew_err": 0.25116343401652663,
+    "v2_mean_skew_err": 7.318356383170314e-15,
+    "v1_dissipation_violations": 0,
+    "v2_dissipation_violations": 0,
+    "v1_onnx_ms_mean": 0.1029,
+    "v2_onnx_ms_mean": 0.1545
+  },
+  "interactions_and_performance": {
+    "shallow_storm_grid_err_max_m": 1.3691,
+    "shallow_storm_grid_err_mean_m": 0.2667,
+    "shallow_storm_grid_roll_max_deg": 22.26,
+    "seabed_min_clearance_all_m": 1.2399,
+    "lhs_n20_max_err_m": 0.2053,
+    "lhs_n20_mean_err_m": 0.1846,
+    "fossen_step_mean_ms": 4.172,
+    "fossen_step_p95_ms": 5.888,
+    "pinn_step_mean_ms": 4.608,
+    "pinn_step_p95_ms": 6.408
+  },
+  "runtime_sec": 106.23
+}

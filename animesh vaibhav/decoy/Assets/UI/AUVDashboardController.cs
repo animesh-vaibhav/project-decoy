@@ -878,6 +878,7 @@ public class AUVDashboardController : MonoBehaviour
     {
         histCount = 0;
         histHead = 0;
+        SetPathMode("waypoint");
         if (telemetryClient != null) telemetryClient.RequestReset();
     }
 
@@ -1190,15 +1191,15 @@ public class AUVDashboardController : MonoBehaviour
 
     private void DrawDepthChart(MeshGenerationContext ctx) =>
         DrawDualSeries(ctx, histDepth, histTargetDepth, 0f, 115f,
-            new Color(0.13f, 0.85f, 1.0f, 0.95f), new Color(0.45f, 0.95f, 0.65f, 0.55f));
+            new Color(0.95f, 0.96f, 0.98f, 0.95f), new Color(0.35f, 0.83f, 0.60f, 0.72f));
 
     private void DrawThrustChart(MeshGenerationContext ctx) =>
         DrawDualSeries(ctx, histThrustMag, histNdoMag, 0f, 250f,
-            new Color(0.15f, 0.92f, 0.72f, 0.95f), new Color(0.96f, 0.65f, 0.14f, 0.90f));
+            new Color(0.35f, 0.83f, 0.60f, 0.95f), new Color(0.68f, 0.72f, 0.78f, 0.85f));
 
     private void DrawErrorChart(MeshGenerationContext ctx) =>
         DrawDualSeries(ctx, histPosErr, histUkfErr, 0f, 25f,
-            new Color(1.0f, 0.45f, 0.40f, 0.95f), new Color(0.42f, 0.98f, 0.78f, 0.85f));
+            new Color(0.90f, 0.42f, 0.46f, 0.95f), new Color(0.76f, 0.80f, 0.86f, 0.85f));
 
     private void DrawDualSeries(
         MeshGenerationContext ctx, float[] primary, float[] secondary,
@@ -1317,9 +1318,9 @@ public class AUVDashboardController : MonoBehaviour
         Vector2 c = r.center;
         float rad = Mathf.Min(r.width, r.height) * 0.44f;
 
-        // Concentric Sonar Range Rings (1..4)
+        // Concentric Sonar Range Rings (1..4) — neutral sage-mint glass palette
         painter.lineWidth = 1f;
-        painter.strokeColor = new Color(0.12f, 0.85f, 0.62f, 0.28f);
+        painter.strokeColor = new Color(0.45f, 0.82f, 0.64f, 0.24f);
         for (int i = 1; i <= 4; i++)
         {
             float ringR = rad * (i * 0.25f);
@@ -1329,7 +1330,7 @@ public class AUVDashboardController : MonoBehaviour
         }
 
         // Crosshairs
-        painter.strokeColor = new Color(0.12f, 0.85f, 0.62f, 0.18f);
+        painter.strokeColor = new Color(1f, 1f, 1f, 0.12f);
         painter.BeginPath();
         painter.MoveTo(new Vector2(c.x - rad, c.y));
         painter.LineTo(new Vector2(c.x + rad, c.y));
@@ -1339,8 +1340,8 @@ public class AUVDashboardController : MonoBehaviour
 
         // Rotating Active Sonar Sweep Ray
         float sweepAng = Mathf.Repeat(Time.unscaledTime * 1.45f, Mathf.PI * 2f);
-        painter.lineWidth = 2.0f;
-        painter.strokeColor = new Color(0.20f, 1.0f, 0.72f, 0.68f);
+        painter.lineWidth = 1.8f;
+        painter.strokeColor = new Color(0.35f, 0.83f, 0.60f, 0.62f);
         painter.BeginPath();
         painter.MoveTo(c);
         painter.LineTo(c + new Vector2(Mathf.Sin(sweepAng), -Mathf.Cos(sweepAng)) * rad);
@@ -1350,35 +1351,35 @@ public class AUVDashboardController : MonoBehaviour
         float hdgRad = snap.nedEulerRad.z;
         float desRad = snap.desiredHeadingDeg * Mathf.Deg2Rad;
 
-        // Desired ILOS Heading (Green)
+        // Desired ILOS Heading (Sage)
         painter.lineWidth = 2.0f;
-        painter.strokeColor = new Color(0.24f, 0.96f, 0.55f, 0.75f);
+        painter.strokeColor = new Color(0.35f, 0.83f, 0.60f, 0.80f);
         painter.BeginPath();
         painter.MoveTo(c);
         painter.LineTo(c + new Vector2(Mathf.Sin(desRad), -Mathf.Cos(desRad)) * (rad * 0.85f));
         painter.Stroke();
 
-        // True AUV Heading (Cyan)
-        painter.lineWidth = 2.6f;
-        painter.strokeColor = new Color(0.16f, 0.90f, 1.0f, 0.95f);
+        // True AUV Heading (Pearl White)
+        painter.lineWidth = 2.4f;
+        painter.strokeColor = new Color(0.96f, 0.96f, 0.98f, 0.95f);
         painter.BeginPath();
         painter.MoveTo(c);
         painter.LineTo(c + new Vector2(Mathf.Sin(hdgRad), -Mathf.Cos(hdgRad)) * (rad * 0.68f));
         painter.Stroke();
 
-        // Target Waypoint Relative Blip (Cyan Square)
+        // Target Waypoint Relative Blip (Sage Dot)
         Vector2 relWp = new Vector2(snap.targetNedPosition.y - snap.nedPosition.y, snap.targetNedPosition.x - snap.nedPosition.x);
         Vector2 wpPlot = c + Vector2.ClampMagnitude(relWp / 35f, 0.92f) * new Vector2(rad, -rad);
-        painter.fillColor = new Color(0.20f, 0.92f, 1.0f, 0.92f);
+        painter.fillColor = new Color(0.35f, 0.83f, 0.60f, 0.95f);
         painter.BeginPath();
         painter.Arc(wpPlot, 4.5f, 0f, 360f);
         painter.Fill();
 
-        // DRFM Spoofed Echo Return Blip (Amber)
+        // DRFM Spoofed Echo Return Blip (Soft Rose Dot)
         float echoAng = hdgRad + 0.35f * Mathf.Sin(Time.unscaledTime * 0.7f);
         float normRange = Mathf.Clamp(snap.spoofDelay * snap.soundSpeed / (2f * 2500f), 0.20f, 0.94f);
         Vector2 echoPos = c + new Vector2(Mathf.Sin(echoAng), -Mathf.Cos(echoAng)) * (rad * normRange);
-        painter.fillColor = new Color(1.0f, 0.72f, 0.18f, 0.95f);
+        painter.fillColor = new Color(0.90f, 0.42f, 0.46f, 0.92f);
         painter.BeginPath();
         painter.Arc(echoPos, 4.0f, 0f, 360f);
         painter.Fill();
