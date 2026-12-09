@@ -731,10 +731,16 @@ class AUVSimulationBackend:
 
             if in_transit:
                 delta = float(np.clip(0.85 * dist_xy, 2.5, 5.5))
-                self._los_y_int = float(
-                    np.clip(self._los_y_int + y_e * self.dt * (delta / max(np.hypot(delta, y_e), 1e-3)), -5.0, 5.0)
-                )
-                psi_los = alpha_k + float(np.arctan(-(y_e + 0.14 * self._los_y_int) / delta))
+                along_overshoot = float(-err_pos[0] * np.cos(alpha_k) - err_pos[1] * np.sin(alpha_k))
+                if self.path_mode == "waypoint" and along_overshoot > -0.25:
+                    # Vehicle is past or abeam of waypoint endpoint: steer bearing directly back to target
+                    psi_los = float(np.arctan2(err_pos[1], err_pos[0]))
+                    self._los_y_int = 0.0
+                else:
+                    self._los_y_int = float(
+                        np.clip(self._los_y_int + y_e * self.dt * (delta / max(np.hypot(delta, y_e), 1e-3)), -5.0, 5.0)
+                    )
+                    psi_los = alpha_k + float(np.arctan(-(y_e + 0.14 * self._los_y_int) / delta))
                 if abs(self.tau_d_hat[1]) > 0.4 * lat_cap:
                     req_x = err_pos[0] * 18.0 - tau_d_ned_x
                     req_y = err_pos[1] * 18.0 - tau_d_ned_y
