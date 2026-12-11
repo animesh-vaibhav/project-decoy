@@ -1,0 +1,3 @@
+datasets/raw/sota_auv_dataset.csv filter=lfs diff=lfs merge=lfs -text
+datasets/raw/sota_auv_dataset_100k_v1.csv filter=lfs diff=lfs merge=lfs -text
+datasets/raw/sota_auv_dataset.h5 filter=lfs diff=lfs merge=lfs -text

@@ -53,3 +53,10 @@ sysinfo.txt
 *.aab
 *.unitypackage
 crashlytics-build.properties
+
+# PROJECT DECOY REQUIRED DATASETS
+!datasets/
+!datasets/raw/
+!datasets/raw/sota_auv_dataset.csv
+!datasets/raw/sota_auv_dataset_100k_v1.csv
+!datasets/raw/sota_auv_dataset.h5
