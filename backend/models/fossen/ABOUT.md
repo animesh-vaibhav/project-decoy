@@ -98,4 +98,14 @@ python backend/models/fossen/validation/generate_plots.py
 | **Seabed `4x5` Min Clearance** | `1.2365 m` | Zero grounding across `5.5..75 m` seabeds |
 | **LHS `N=20` Stress Mean / Max Error** | `0.2506 m` / `0.2681 m` | Joint `T, S, current, wave, seabed` extremes |
 
+Reproducible figures (`fig01..fig08`) are stored in `validation/figures/`:
+- `fig01_fossen_3d_trajectory_and_states.png` — 3D path, NED position, body velocities, and Euler angles
+- `fig02_fossen_forces_moments_and_disturbances.png` — Commanded wrenches, NDO tracking, and body rates
+- `fig03_fossen_step_response_and_sonar_up.png` — Vertical climb step, `+90°` `SO(3)` zenith pitch, Coriolis work
+- `fig04_fossen_parameter_interactions_and_sweeps.png` — Shallow storm heatmap, seabed clearance, LHS scatter, drag vs temperature
+- `fig05_fossen_integrator_and_residuals.png` — RK4 `0.05 s`/`0.025 s` vs `0.005 s` deviation and error box plots
+- `fig06_fossen_tracking_and_stability.png` — Desired vs actual patrol tracking, closed-loop residuals, error distributions, phase stability
+- `fig07_fossen_current_wave_and_damping.png` — Calm/current/wave/storm comparison & linear/quadratic drag decomposition
+- `fig08_fossen_correlation_and_interactions.png` — LHS correlation matrix, salinity×temperature buoyancy contour, error box plots
+
 - Figures: `fig01_fossen_3d_trajectory_and_states.png` through `fig05_fossen_integrator_and_residuals.png` in [validation/figures/](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/backend/models/fossen/validation/figures/fig01_fossen_3d_trajectory_and_states.png).

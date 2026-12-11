@@ -24,8 +24,13 @@ The Python backend is the authoritative `20 Hz` (`dt = 0.05 s`) physics, state e
 - [fossen/](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/backend/models/fossen/ABOUT.md) — Fossen 6-DOF documentation, parameters, and validation suite.
 - [pinn_onnx/](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/backend/models/pinn_onnx/ABOUT.md) — Conditioned PINN v2 (`sota_pinn_nndo_v2.onnx`), v1 baseline, training scripts, manifest, and validation suite.
 
-## Running
+## Running (Click-to-Run & CLI)
+Double-click directly inside `backend/` or run from any terminal:
+- [`backend/run_backend.bat`](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/backend/run_backend.bat) — Start the `20 Hz` Python simulation backend (`pinn` default, or `run_backend.bat fossen`)
+- [`backend/run_tests_and_plots.bat`](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/backend/run_tests_and_plots.bat) — Run the full `pytest` suite and regenerate all Fossen & PINN ONNX validation plots and tables
+
 ```powershell
 pip install -r backend/requirements.txt
-scripts\run_backend.bat pinn
+backend\run_backend.bat pinn
+backend\run_tests_and_plots.bat
 ```

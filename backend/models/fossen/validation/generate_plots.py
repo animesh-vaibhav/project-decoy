@@ -4,7 +4,7 @@ Outputs into:
   - results/fossen_validation_results.json
   - tables/fossen_validation_metrics.csv
   - tables/fossen_sweep_summary.csv
-  - figures/fig01..fig05_*.png
+  - figures/fig01..fig08_*.png
 """
 
 from __future__ import annotations
@@ -277,7 +277,7 @@ def run_fossen_validation() -> dict:
 
     sampler = qmc.LatinHypercube(d=5, seed=42)
     pts = qmc.scale(sampler.random(n=20), [2.0, 29.0, 0.0, 0.0, 12.0], [32.0, 41.0, 1.25, 2.8, 95.0])
-    lhs_errs = []
+    lhs_errs, lhs_rolls, lhs_rhos = [], [], []
     for T, S, cs, wh, sb in pts:
         be = AUVSimulationBackend(dt=0.05, controller_mode="fossen", enable_onnx_diag=False)
         tz = float(np.clip(0.5 * sb, 3.0, sb - 2.5))
@@ -286,9 +286,13 @@ def run_fossen_validation() -> dict:
             "init_z": tz, "target_x": 9.0, "target_y": -5.0, "target_z": tz,
             "current_vx": -0.75 * float(cs), "current_vy": 0.55 * float(cs), "wave_height": float(wh),
         })
+        max_r_lhs = 0.0
         for _ in range(300):
             be.step(add_sensor_noise=True)
+            max_r_lhs = max(max_r_lhs, abs(float(np.rad2deg(be.current_x[3]))))
         lhs_errs.append(float(np.linalg.norm(be.current_x[0:3] - be.target_state[0:3])))
+        lhs_rolls.append(max_r_lhs)
+        lhs_rhos.append(float(be.current_env[2]))
 
     temps = np.linspace(0.0, 35.0, 15)
     surge_drag = [abs(float(fossen.compute_damping(np.array([1.2, 0, 0, 0, 0, 0]), rho=math_utils.compute_seawater_density(t, 35.0, 50.0), viscosity=math_utils.compute_seawater_viscosity(t, 35.0))[0])) for t in temps]
@@ -378,6 +382,180 @@ def run_fossen_validation() -> dict:
     fig.suptitle("Fossen RK4 Numerical Integration Convergence & Error Distribution", fontsize=13, fontweight="bold")
     fig.tight_layout()
     fig.savefig(os.path.join(FIG_DIR, "fig05_fossen_integrator_and_residuals.png"))
+    plt.close(fig)
+
+    # 5. Fig 6: Desired vs Actual Patrol Trajectory, Error Distributions & Stability Phase Portrait
+    be_pat = AUVSimulationBackend(dt=0.05, controller_mode="fossen", enable_onnx_diag=False)
+    be_pat.apply_ui_payload({"seabed_depth_m": 75.0, "init_z": 25.0, "target_z": 25.0, "path_mode": "patrol"})
+    pat_wps = np.array(be_pat.path_waypoints, dtype=np.float64)
+    pat_pos = np.zeros((700, 3))
+    pat_tgt = np.zeros((700, 3))
+    for k in range(700):
+        be_pat.step(add_sensor_noise=False)
+        pat_pos[k] = be_pat.current_x[0:3]
+        pat_tgt[k] = be_pat.target_state[0:3]
+    pat_err = pat_pos - pat_tgt
+
+    fig, axes = plt.subplots(2, 2, figsize=(13.5, 9), dpi=130)
+    if len(pat_wps) > 0:
+        axes[0, 0].plot(pat_wps[:, 1], pat_wps[:, 0], "o--", color="#16A34A", lw=1.4, label="Desired Patrol Route (NED)")
+    axes[0, 0].plot(pat_pos[:, 1], pat_pos[:, 0], color="#1D4ED8", lw=1.9, label="Actual Fossen Trajectory")
+    axes[0, 0].set_title("Desired vs Actual Bounded Patrol Trajectory (Fossen 6-DOF)")
+    axes[0, 0].set_xlabel("East Y (m)")
+    axes[0, 0].set_ylabel("North X (m)")
+    axes[0, 0].legend(fontsize=8)
+    axes[0, 0].grid(True, alpha=0.25)
+
+    res_traj = pos_hist - des_hist
+    axes[0, 1].plot(t_traj, res_traj[:, 0], label="Error North e_N (m)", color="#1D4ED8")
+    axes[0, 1].plot(t_traj, res_traj[:, 1], label="Error East e_E (m)", color="#0F766E")
+    axes[0, 1].plot(t_traj, res_traj[:, 2], label="Error Depth e_Z (m)", color="#7C3AED")
+    axes[0, 1].axhline(0.0, color="#334155", ls=":", lw=1.0)
+    axes[0, 1].set_title("Closed-Loop State Position Residuals vs Time")
+    axes[0, 1].set_xlabel("Time (s)")
+    axes[0, 1].set_ylabel("Position Residual (m)")
+    axes[0, 1].legend(fontsize=8)
+    axes[0, 1].grid(True, alpha=0.25)
+
+    axes[1, 0].hist(pat_err[:, 0], bins=30, alpha=0.65, color="#1D4ED8", label="Patrol e_N (m)")
+    axes[1, 0].hist(pat_err[:, 1], bins=30, alpha=0.55, color="#0F766E", label="Patrol e_E (m)")
+    axes[1, 0].hist(pat_err[:, 2], bins=30, alpha=0.60, color="#7C3AED", label="Patrol e_Z (m)")
+    axes[1, 0].set_title("State Tracking Error Distribution (700-Step Patrol)")
+    axes[1, 0].set_xlabel("Tracking Error (m)")
+    axes[1, 0].set_ylabel("Sample Count")
+    axes[1, 0].legend(fontsize=8)
+    axes[1, 0].grid(True, alpha=0.25)
+
+    axes[1, 1].plot(res_traj[:, 0], vel_hist[:, 0], color="#1D4ED8", lw=1.6, label="(e_N, surge u)")
+    axes[1, 1].plot(res_traj[:, 2], vel_hist[:, 2], color="#7C3AED", lw=1.6, label="(e_Z, heave w)")
+    axes[1, 1].scatter([res_traj[0, 0], res_traj[0, 2]], [vel_hist[0, 0], vel_hist[0, 2]], color="#DC2626", s=45, label="Initial State")
+    axes[1, 1].scatter([0.0], [0.0], color="#16A34A", marker="*", s=100, label="Origin Equilibrium")
+    axes[1, 1].set_title("Phase-Plane Stability Convergence (Residual vs Velocity)")
+    axes[1, 1].set_xlabel("Position Error (m)")
+    axes[1, 1].set_ylabel("Body Velocity (m/s)")
+    axes[1, 1].legend(fontsize=8)
+    axes[1, 1].grid(True, alpha=0.25)
+
+    fig.suptitle("Fossen 6-DOF Route Tracking, Residual Distributions & Stability", fontsize=13, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIG_DIR, "fig06_fossen_tracking_and_stability.png"))
+    plt.close(fig)
+
+    # 6. Fig 7: Current & Wave Response Comparisons + Linear/Quadratic Damping Decomposition
+    regimes = [
+        ("Calm", {"current_vx": 0.0, "current_vy": 0.0, "wave_height": 0.0}, "#475569"),
+        ("Current Only", {"current_vx": -0.60, "current_vy": 0.40, "wave_height": 0.0}, "#0284C7"),
+        ("Wave Only (1.8m)", {"current_vx": 0.0, "current_vy": 0.0, "wave_height": 1.8}, "#0F766E"),
+        ("Shallow Storm", {"current_vx": -0.60, "current_vy": 0.40, "wave_height": 1.8}, "#DC2626"),
+    ]
+    n_reg = 320
+    t_reg = np.arange(n_reg) * 0.05
+    fig, axes = plt.subplots(2, 2, figsize=(13.5, 9), dpi=130)
+    for name_r, cfg_r, col_r in regimes:
+        be_r = AUVSimulationBackend(dt=0.05, controller_mode="fossen", enable_onnx_diag=False)
+        be_r.apply_ui_payload({
+            "seabed_depth_m": 11.0, "init_z": 4.5,
+            "target_x": 6.0, "target_y": 0.0, "target_z": 4.5,
+            "wave_period": 5.5, **cfg_r,
+        })
+        xy_r, roll_r, z_r = np.zeros((n_reg, 2)), np.zeros(n_reg), np.zeros(n_reg)
+        for k in range(n_reg):
+            be_r.step(add_sensor_noise=False)
+            xy_r[k] = be_r.current_x[0:2]
+            roll_r[k] = np.rad2deg(be_r.current_x[3])
+            z_r[k] = be_r.current_x[2]
+        axes[0, 0].plot(xy_r[:, 1], xy_r[:, 0], color=col_r, lw=1.6, label=name_r)
+        axes[0, 1].plot(t_reg, roll_r, color=col_r, lw=1.4, label=f"{name_r} Roll (deg)")
+        axes[0, 1].plot(t_reg, z_r, color=col_r, lw=1.0, ls="--", alpha=0.65)
+
+    axes[0, 0].scatter([0.0], [6.0], color="#16A34A", marker="*", s=95, label="Target (6,0)")
+    axes[0, 0].set_title("Current & Wave Trajectory Comparison (11 m Shallow)")
+    axes[0, 0].set_xlabel("East Y (m)")
+    axes[0, 0].set_ylabel("North X (m)")
+    axes[0, 0].legend(fontsize=8)
+    axes[0, 0].grid(True, alpha=0.25)
+
+    axes[0, 1].set_title("Roll (solid) & Depth Z (dashed) Under Current & Wave Forcing")
+    axes[0, 1].set_xlabel("Time (s)")
+    axes[0, 1].set_ylabel("Roll (deg) / Depth (m)")
+    axes[0, 1].legend(fontsize=8)
+    axes[0, 1].grid(True, alpha=0.25)
+
+    u_grid = np.linspace(0.0, 2.8, 60)
+    mu_ref = math_utils.compute_seawater_viscosity(15.0, 35.0)
+    lin_drag = fossen.D_LIN[0] * u_grid
+    quad_drag = fossen.D_QUAD[0] * (u_grid ** 2)
+    tot_drag_15 = lin_drag + quad_drag
+    rho_cold = math_utils.compute_seawater_density(2.0, 38.0, 50.0)
+    mu_cold = math_utils.compute_seawater_viscosity(2.0, 38.0)
+    tot_drag_cold = (mu_cold / mu_ref) * lin_drag + (rho_cold / 1025.0) * quad_drag
+    axes[1, 0].plot(u_grid, lin_drag, "--", color="#64748B", label="Linear Drag (X_u * u)")
+    axes[1, 0].plot(u_grid, quad_drag, ":", color="#0F766E", lw=1.8, label="Quadratic Drag (X_u|u| * u^2)")
+    axes[1, 0].plot(u_grid, tot_drag_15, "-", color="#1D4ED8", lw=2.0, label="Total Drag (15 C, 35 PSU)")
+    axes[1, 0].plot(u_grid, tot_drag_cold, "-.", color="#7C3AED", lw=1.6, label="Total Drag (2 C, 38 PSU)")
+    axes[1, 0].set_title("Surge Linear vs Quadratic Damping Decomposition")
+    axes[1, 0].set_xlabel("Surge Velocity u (m/s)")
+    axes[1, 0].set_ylabel("Resistive Force |D_X| (N)")
+    axes[1, 0].legend(fontsize=8)
+    axes[1, 0].grid(True, alpha=0.25)
+
+    w_grid = np.linspace(0.0, 1.5, 50)
+    axes[1, 1].plot(w_grid, fossen.D_LIN[2] * w_grid + fossen.D_QUAD[2] * (w_grid ** 2), color="#0284C7", lw=1.8, label="Heave Z Drag (N)")
+    axes[1, 1].plot(w_grid, fossen.D_LIN[1] * w_grid + fossen.D_QUAD[1] * (w_grid ** 2), color="#0F766E", lw=1.8, label="Sway Y Drag (N)")
+    axes[1, 1].plot(w_grid, fossen.D_LIN[5] * w_grid + fossen.D_QUAD[5] * (w_grid ** 2), color="#D97706", lw=1.8, label="Yaw N Moment (N*m)")
+    axes[1, 1].set_title("Cross-Body Sway, Heave & Yaw Damping Curves")
+    axes[1, 1].set_xlabel("Body Speed |v|, |w| (m/s) or |r| (rad/s)")
+    axes[1, 1].set_ylabel("Damping Magnitude (N or N*m)")
+    axes[1, 1].legend(fontsize=8)
+    axes[1, 1].grid(True, alpha=0.25)
+
+    fig.suptitle("Fossen Current/Wave Disturbance Response & Hydrodynamic Damping Comparisons", fontsize=13, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIG_DIR, "fig07_fossen_current_wave_and_damping.png"))
+    plt.close(fig)
+
+    # 7. Fig 8: LHS Correlation Matrix, Salinity x Temp Buoyancy Interaction & Scenario Boxplots
+    lhs_mat = np.column_stack([pts[:, 0], pts[:, 1], np.array(lhs_rhos), pts[:, 2], pts[:, 3], pts[:, 4], np.array(lhs_errs), np.array(lhs_rolls)])
+    lhs_names = ["Temp T", "Sal S", "Rho", "Curr", "Wave H", "Seabed", "Pos Err", "Max Roll"]
+    lhs_corr = np.corrcoef(lhs_mat, rowvar=False)
+
+    t_span = np.linspace(0.0, 35.0, 25)
+    s_span = np.linspace(28.0, 42.0, 25)
+    buoy_grid = np.zeros((len(s_span), len(t_span)))
+    for si, sv in enumerate(s_span):
+        for ti, tv in enumerate(t_span):
+            rho_ts = math_utils.compute_seawater_density(float(tv), float(sv), 50.0)
+            buoy_grid[si, ti] = (rho_ts * fossen.VOLUME_BASE - fossen.MASS_DRY) * fossen.GRAVITY
+
+    fig, axes = plt.subplots(2, 2, figsize=(13.5, 9), dpi=130)
+    im_c = axes[0, 0].imshow(lhs_corr, cmap="RdBu_r", vmin=-1.0, vmax=1.0)
+    axes[0, 0].set_xticks(range(len(lhs_names)))
+    axes[0, 0].set_yticks(range(len(lhs_names)))
+    axes[0, 0].set_xticklabels(lhs_names, rotation=35, ha="right", fontsize=8)
+    axes[0, 0].set_yticklabels(lhs_names, fontsize=8)
+    axes[0, 0].set_title(f"LHS N={len(pts)} Parameter-to-Response Correlation Matrix")
+    fig.colorbar(im_c, ax=axes[0, 0], fraction=0.046)
+
+    im_b = axes[0, 1].imshow(buoy_grid, origin="lower", cmap="coolwarm", aspect="auto", extent=[0.0, 35.0, 28.0, 42.0])
+    axes[0, 1].set_title("Salinity x Temperature -> Net Buoyancy Force (B - W)")
+    axes[0, 1].set_xlabel("Temperature T (deg C)")
+    axes[0, 1].set_ylabel("Salinity S (PSU)")
+    fig.colorbar(im_b, ax=axes[0, 1], fraction=0.046, label="Net Buoyancy (N)")
+
+    axes[1, 0].boxplot([err_grid.ravel(), np.array(lhs_errs), np.abs(err_050.ravel())], tick_labels=["Shallow 5x5 (m)", "LHS N=20 (m)", "RK4 0.05s (m)"])
+    axes[1, 0].set_title("Error Box Plots Across Fossen Validation Regimes")
+    axes[1, 0].set_ylabel("Position Error (m)")
+    axes[1, 0].grid(True, alpha=0.25)
+
+    axes[1, 1].scatter(pts[:, 3], lhs_rolls, c=lhs_errs, cmap="viridis", s=60, edgecolors="k", lw=0.5)
+    axes[1, 1].set_title("Wave Height x Roll Interaction (Color = Pos Error m)")
+    axes[1, 1].set_xlabel("Wave Height (m)")
+    axes[1, 1].set_ylabel("Peak Roll Magnitude (deg)")
+    axes[1, 1].grid(True, alpha=0.25)
+
+    fig.suptitle("Fossen Parameter Correlation Matrix & Environmental Interaction Analysis", fontsize=13, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIG_DIR, "fig08_fossen_correlation_and_interactions.png"))
     plt.close(fig)
 
     metrics = {

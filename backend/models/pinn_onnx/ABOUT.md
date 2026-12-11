@@ -48,7 +48,18 @@ Verified directly from the ONNX graph (`manifest.json`):
   - **Pitch M / Yaw N:** RMSE `35.4454` / `107.7714 N·m` ($R^2 = 0.01215 / -0.01391$; reflects dataset omission of aft-fin cross-coupling compensated at runtime via `tau_diag_ref`)
   - **Physical Invariants & Latency (v2):** Coriolis skew error `7.355e-15 W`, `0` dissipation violations, mean CPU inference `0.171 ms` (`p95 = 0.250 ms`).
   - **Precision / Recall / F1:** `N/A` for continuous hydrodynamic matrix regression. Evaluated separately on NNDO binary high-disturbance detection ($|\tau_{dX}| > 15\text{ N}$): `accuracy = 0.6732`, `precision = 0.4461`, `recall = 0.0748`, `f1 = 0.1281` (confirming why closed-loop control uses the analytical momentum-based NDO rather than open-loop `tau_d_hat`).
+  - **Epoch Training/Validation Loss Curves:** `N/A` (historical epoch loss logs were not saved on disk alongside `train_pinn_kaggle.ipynb`; all other visualizations in `validation/figures/fig01..fig08_*.png` are generated directly from `sota_auv_dataset.h5` and live ONNX evaluations).
 - **Inference Pipeline:** [pinn_onnx_runtime.py](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/backend/decoy_backend/ml_inference/pinn_onnx_runtime.py).
+
+Reproducible figures (`fig01..fig08`) are stored in `validation/figures/`:
+- `fig01_pinn_dataset_and_correlations.png` — Held-out velocity/density/force distributions and 12-feature correlation matrix
+- `fig02_pinn_v1_v2_parity_6dof.png` — 6-DOF predicted vs Fossen analytical scatter parity (`v1` vs `v2`)
+- `fig03_pinn_residuals_and_distributions.png` — Residual histograms, box plots, error vs speed `|u|`, Coriolis skew conservation
+- `fig04_pinn_ood_and_generalization.png` — 4-DOF RMSE ablation, T/S OOD generalization, pitch OOD gate curve
+- `fig05_pinn_latency_and_nndo_diagnostics.png` — Single-step CPU latency boxplot and NNDO high-disturbance confusion matrix
+- `fig06_pinn_all_axes_metrics_and_correlations.png` — Full 6-DOF MAE, $R^2$, within-10-unit tolerance accuracy & `6x6` prediction correlation matrix
+- `fig07_pinn_normalization_and_error_sensitivity.png` — Normalized feature distributions, error vs temperature, in-dist vs fringe box plots, and RAM footprint
+- `fig08_pinn_roc_pr_and_ablation.png` — NNDO high-disturbance ROC curve (`AUROC=0.565`), Precision-Recall curve (`AP=0.384`), and v1/v2 scorecard
 
 ## 18. Interaction with Fossen & the Backend
 At runtime (`--controller pinn`), `PinnOnnxRuntime` computes `raw_res = (M_dyn @ nu_dot_ref + C_dyn @ nu + D_dyn @ nu) - tau_diag_ref`, clips translational residuals to `±15 N` and rotational residuals to `±3 N·m`, smoothly zeroes rotational residuals above `35°` pitch (and in `vertical_sonar_mode`), applies a `0.22 / 0.78` EMA filter, and adds the result to `tau_fossen`. Subtracting `tau_diag_ref` prevents double-counting diagonal terms while preserving the analytical aft-fin Munk weathervaning term (`95 * u_fwd * v`).

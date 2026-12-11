@@ -8,7 +8,7 @@ Outputs into:
   - results/pinn_validation_results.json
   - tables/pinn_per_axis_metrics.csv
   - tables/pinn_tolerance_accuracy.csv
-  - figures/fig01..fig05_*.png
+  - figures/fig01..fig08_*.png
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import json
 import os
 import sys
 import time
+import tracemalloc
 
 import h5py
 import matplotlib
@@ -320,6 +321,173 @@ def run_pinn_validation() -> dict:
     fig.savefig(os.path.join(FIG_DIR, "fig05_pinn_latency_and_nndo_diagnostics.png"))
     plt.close(fig)
 
+    # Fig 6: Complete 6-DOF Metrics (MAE, R2, Tolerance Accuracy) & Prediction Correlation Matrix
+    idx_6 = np.arange(6)
+    short_axes = ["Surge", "Sway", "Heave", "Roll", "Pitch", "Yaw"]
+    pred_corr = np.corrcoef(v2_inert, rowvar=False)
+
+    fig, axes = plt.subplots(2, 2, figsize=(13.5, 9), dpi=130)
+    axes[0, 0].bar(idx_6 - 0.18, m1["mae"], width=0.35, color="#94A3B8", label="PINN v1 MAE")
+    axes[0, 0].bar(idx_6 + 0.18, m2["mae"], width=0.35, color="#1D4ED8", label="PINN v2 MAE")
+    axes[0, 0].set_xticks(idx_6)
+    axes[0, 0].set_xticklabels(short_axes)
+    axes[0, 0].set_yscale("log")
+    axes[0, 0].set_title("Per-Output MAE Across All 6 DOFs (Log Scale)")
+    axes[0, 0].set_ylabel("MAE (N or N*m)")
+    axes[0, 0].legend(fontsize=8)
+    axes[0, 0].grid(True, alpha=0.25)
+
+    axes[0, 1].bar(idx_6 - 0.18, np.clip(m1["r2"], -0.5, 1.05), width=0.35, color="#94A3B8", label="PINN v1 R2")
+    axes[0, 1].bar(idx_6 + 0.18, np.clip(m2["r2"], -0.5, 1.05), width=0.35, color="#0F766E", label="PINN v2 R2")
+    axes[0, 1].axhline(0.0, color="#334155", lw=1.0)
+    axes[0, 1].set_xticks(idx_6)
+    axes[0, 1].set_xticklabels(short_axes)
+    axes[0, 1].set_title("Per-Output R^2 Score Across All 6 DOFs")
+    axes[0, 1].set_ylabel("R^2 (clipped at -0.5)")
+    axes[0, 1].legend(fontsize=8)
+    axes[0, 1].grid(True, alpha=0.25)
+
+    axes[1, 0].bar(idx_6 - 0.18, np.array(m1["tol_acc"]) * 100.0, width=0.35, color="#94A3B8", label="PINN v1 (<=10 units)")
+    axes[1, 0].bar(idx_6 + 0.18, np.array(m2["tol_acc"]) * 100.0, width=0.35, color="#0284C7", label="PINN v2 (<=10 units)")
+    axes[1, 0].set_xticks(idx_6)
+    axes[1, 0].set_xticklabels(short_axes)
+    axes[1, 0].set_ylim(0, 108)
+    axes[1, 0].set_title("Within-10-Unit Physical Tolerance Accuracy (All 6 DOFs)")
+    axes[1, 0].set_ylabel("Samples Within Tolerance (%)")
+    axes[1, 0].legend(fontsize=8)
+    axes[1, 0].grid(True, alpha=0.25)
+
+    im_pc = axes[1, 1].imshow(pred_corr, cmap="RdBu_r", vmin=-1.0, vmax=1.0)
+    axes[1, 1].set_xticks(idx_6)
+    axes[1, 1].set_yticks(idx_6)
+    axes[1, 1].set_xticklabels(short_axes, fontsize=8)
+    axes[1, 1].set_yticklabels(short_axes, fontsize=8)
+    axes[1, 1].set_title("PINN v2 Predicted Wrench Correlation Matrix (6x6)")
+    fig.colorbar(im_pc, ax=axes[1, 1], fraction=0.046)
+
+    fig.suptitle(f"PINN 6-DOF Accuracy Breakdown & Prediction Correlations (N={n_ev})", fontsize=13, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIG_DIR, "fig06_pinn_all_axes_metrics_and_correlations.png"))
+    plt.close(fig)
+
+    # Fig 7: Normalization Distributions, In-Dist vs OOD Held-Out Error, Env Sensitivity & Memory
+    u_norm_feat = np.clip(x_ev[:, 6] / 2.5, -5.0, 5.0)
+    rho_norm_feat = (np.clip(env_ev[:, 2] / 1025.0, 0.9, 1.1) - 1.0) * 10.0
+    t_edges = np.linspace(float(np.min(env_ev[:, 0])), float(np.max(env_ev[:, 0])), 11)
+    t_centers, t_err_v1, t_err_v2 = [], [], []
+    surge_err_v1 = np.abs(m1["res"][:, 0])
+    surge_err_v2 = np.abs(m2["res"][:, 0])
+    for b_i in range(len(t_edges) - 1):
+        mask = (env_ev[:, 0] >= t_edges[b_i]) & (env_ev[:, 0] <= t_edges[b_i + 1])
+        if np.any(mask):
+            t_centers.append(0.5 * (t_edges[b_i] + t_edges[b_i + 1]))
+            t_err_v1.append(float(np.mean(surge_err_v1[mask])))
+            t_err_v2.append(float(np.mean(surge_err_v2[mask])))
+
+    in_mask = (env_ev[:, 0] >= 10.0) & (env_ev[:, 0] <= 26.0)
+    ood_mask = ~in_mask
+
+    be_mem = AUVSimulationBackend(dt=0.05, controller_mode="pinn", enable_onnx_diag=True)
+    tracemalloc.start()
+    m0, _ = tracemalloc.get_traced_memory()
+    mem_steps, mem_kb = [], []
+    for stp in range(0, 400):
+        be_mem.step(add_sensor_noise=False)
+        if stp % 20 == 0:
+            mc, _ = tracemalloc.get_traced_memory()
+            mem_steps.append(stp)
+            mem_kb.append((mc - m0) / 1024.0)
+    tracemalloc.stop()
+
+    fig, axes = plt.subplots(2, 2, figsize=(13.5, 9), dpi=130)
+    axes[0, 0].hist(u_norm_feat, bins=40, alpha=0.70, color="#1D4ED8", label="Normalized Surge u/2.5")
+    axes[0, 0].hist(rho_norm_feat, bins=40, alpha=0.65, color="#0F766E", label="Scaled Density (rho/1025-1)*10")
+    axes[0, 0].set_title("Normalized Feature Distributions Inside PINN v2")
+    axes[0, 0].set_xlabel("Dimensionless Scaled Value")
+    axes[0, 0].set_ylabel("Sample Count")
+    axes[0, 0].legend(fontsize=8)
+    axes[0, 0].grid(True, alpha=0.25)
+
+    axes[0, 1].plot(t_centers, t_err_v1, "o--", color="#94A3B8", label="v1 Mean |Surge Residual|")
+    axes[0, 1].plot(t_centers, t_err_v2, "s-", color="#0F766E", label="v2 Mean |Surge Residual|")
+    axes[0, 1].set_title("Error vs Environmental Water Temperature (Held-Out)")
+    axes[0, 1].set_xlabel("Water Temperature (deg C)")
+    axes[0, 1].set_ylabel("Mean |Surge Residual| (N)")
+    axes[0, 1].legend(fontsize=8)
+    axes[0, 1].grid(True, alpha=0.25)
+
+    axes[1, 0].boxplot(
+        [surge_err_v1[in_mask], surge_err_v2[in_mask], surge_err_v1[ood_mask] if np.any(ood_mask) else surge_err_v1[in_mask], surge_err_v2[ood_mask] if np.any(ood_mask) else surge_err_v2[in_mask]],
+        tick_labels=["v1 In-Dist", "v2 In-Dist", "v1 Fringe T", "v2 Fringe T"],
+    )
+    axes[1, 0].set_title("In-Distribution vs Temperature-Fringe Held-Out Residuals")
+    axes[1, 0].set_ylabel("|Surge Force Error| (N)")
+    axes[1, 0].grid(True, alpha=0.25)
+
+    axes[1, 1].plot(mem_steps, mem_kb, "o-", color="#334155", lw=1.8, label="Python Heap Delta (kB)")
+    axes[1, 1].set_title("PINN Closed-Loop Runtime Memory Footprint (400 Steps)")
+    axes[1, 1].set_xlabel("Simulation Step")
+    axes[1, 1].set_ylabel("Net Traced Heap Delta (kB)")
+    axes[1, 1].legend(fontsize=8)
+    axes[1, 1].grid(True, alpha=0.25)
+
+    fig.suptitle("PINN Normalization, Environmental Error Sensitivity & Memory Usage", fontsize=13, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIG_DIR, "fig07_pinn_normalization_and_error_sensitivity.png"))
+    plt.close(fig)
+
+    # Fig 8: NNDO High-Disturbance ROC & Precision-Recall Curves + v1/v2 Scorecard
+    scores = np.abs(v2_td[:, 0])
+    ths = np.sort(np.unique(np.concatenate([[0.0], np.quantile(scores, np.linspace(0.0, 1.0, 200)), [float(np.max(scores)) + 1.0]])))[::-1]
+    tprs, fprs, precs, recs = [], [], [], []
+    n_pos = max(int(np.sum(y_evt_true)), 1)
+    n_neg = max(int(np.sum(~y_evt_true)), 1)
+    for th in ths:
+        yp = scores >= th
+        tp_t = int(np.sum(y_evt_true & yp))
+        fp_t = int(np.sum((~y_evt_true) & yp))
+        tprs.append(tp_t / n_pos)
+        fprs.append(fp_t / n_neg)
+        precs.append(tp_t / max(tp_t + fp_t, 1) if (tp_t + fp_t) > 0 else 1.0)
+        recs.append(tp_t / n_pos)
+    auroc = float(np.trapezoid(tprs, fprs))
+    ap_score = float(np.trapezoid(precs, recs))
+
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.6), dpi=130)
+    axes[0].plot(fprs, tprs, color="#1D4ED8", lw=2.0, label=f"NNDO ROC (AUROC={auroc:.3f})")
+    axes[0].plot([0, 1], [0, 1], "k--", lw=1.0, alpha=0.6)
+    axes[0].set_title("NNDO |tau_dX|>15 N ROC Curve")
+    axes[0].set_xlabel("False Positive Rate")
+    axes[0].set_ylabel("True Positive Rate (Recall)")
+    axes[0].legend(fontsize=8)
+    axes[0].grid(True, alpha=0.25)
+
+    axes[1].plot(recs, precs, color="#0F766E", lw=2.0, label=f"NNDO PR (AP={ap_score:.3f})")
+    axes[1].axhline(n_pos / n_ev, color="#64748B", ls=":", label=f"Baseline Prev={n_pos/n_ev:.2f}")
+    axes[1].set_title("NNDO Precision-Recall Curve")
+    axes[1].set_xlabel("Recall")
+    axes[1].set_ylabel("Precision")
+    axes[1].legend(fontsize=8)
+    axes[1].grid(True, alpha=0.25)
+
+    cats = ["Surge RMSE", "Sway RMSE", "OOD T/S Norm", "Latency (x10 ms)"]
+    v1_bars = [float(m1["rmse"][0]), float(m1["rmse"][1]), float(np.mean(ts_errs_v1)), float(np.mean(lat_v1)) * 10.0]
+    v2_bars = [float(m2["rmse"][0]), float(m2["rmse"][1]), float(np.mean(ts_errs_v2)), float(np.mean(lat_v2)) * 10.0]
+    x4 = np.arange(4)
+    axes[2].bar(x4 - 0.18, v1_bars, width=0.35, color="#94A3B8", label="v1 Baseline")
+    axes[2].bar(x4 + 0.18, v2_bars, width=0.35, color="#1D4ED8", label="v2 Conditioned")
+    axes[2].set_xticks(x4)
+    axes[2].set_xticklabels(cats, rotation=18, ha="right", fontsize=8)
+    axes[2].set_title("Ablation Scorecard (Lower Is Better)")
+    axes[2].set_ylabel("Magnitude")
+    axes[2].legend(fontsize=8)
+    axes[2].grid(True, alpha=0.25)
+
+    fig.suptitle("PINN NNDO ROC/Precision-Recall Analysis & Model Ablation", fontsize=13, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIG_DIR, "fig08_pinn_roc_pr_and_ablation.png"))
+    plt.close(fig)
+
     results = {
         "evaluation_date": datetime.date.today().isoformat(),
         "dataset": "datasets/raw/sota_auv_dataset.h5",
@@ -355,6 +523,8 @@ def run_pinn_validation() -> dict:
             "precision": round(float(evt_prec), 4),
             "recall": round(float(evt_rec), 4),
             "f1_score": round(float(evt_f1), 4),
+            "auroc": round(float(auroc), 4),
+            "average_precision_trapz": round(float(ap_score), 4),
             "confusion_matrix": {"tn": tn, "fp": fp, "fn": fn, "tp": tp},
         },
         "runtime_sec": round(time.perf_counter() - t_start, 2),

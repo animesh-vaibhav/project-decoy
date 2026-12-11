@@ -9,3 +9,5 @@ All scripts resolve paths relative to the repository root (`%~dp0..`) so they ru
 | `run_tests.bat` | Run the complete `pytest` verification suite (`82` tests) | `scripts\run_tests.bat` |
 | `run_validation.bat` | Regenerate Fossen & PINN ONNX validation metrics and plots | `scripts\run_validation.bat` |
 | `unity_live_verify/V42LiveVerify.cs` | Live Unity Play Mode scene/biome/telemetry verifier | Invoked via `unity command script run` |
+
+For Explorer double-click convenience directly inside `backend/`, use [`backend/run_backend.bat`](../backend/run_backend.bat) and [`backend/run_tests_and_plots.bat`](../backend/run_tests_and_plots.bat).
