@@ -1,0 +1,33 @@
+{
+  "evaluation_date": "2026-12-11",
+  "model": "Fossen 6-DOF Analytical Dynamics",
+  "classification_metrics": {
+    "accuracy": "N/A (continuous physics model)",
+    "precision": "N/A (continuous physics model)",
+    "recall": "N/A (continuous physics model)",
+    "f1_score": "N/A (continuous physics model)"
+  },
+  "closed_loop_trajectory": {
+    "terminal_position_error_m": 0.2125,
+    "settling_time_0p75m_s": 11.6,
+    "climb_step_overshoot_m": 0.0,
+    "climb_step_terminal_err_m": 0.4414,
+    "calm_equilibrium_pos_err_m": 3e-06,
+    "calm_equilibrium_vel_norm": 0.0
+  },
+  "physical_consistency": {
+    "coriolis_work_max_W": 9.239099540956913e-13,
+    "rk4_0p05s_vs_0p005s_pos_mae_m": 1.0515e-07,
+    "rk4_0p05s_vs_0p005s_pos_rmse_m": 1.8348e-07,
+    "rk4_0p05s_vs_0p005s_vel_rmse_mps": 1.2907e-07
+  },
+  "sweeps": {
+    "shallow_storm_5x5_err_mean_m": 0.2566,
+    "shallow_storm_5x5_err_max_m": 0.4863,
+    "shallow_storm_5x5_roll_max_deg": 12.15,
+    "seabed_4x5_min_clearance_m": 1.2365,
+    "lhs_n20_err_mean_m": 0.2506,
+    "lhs_n20_err_max_m": 0.2681
+  },
+  "runtime_sec": 109.23
+}

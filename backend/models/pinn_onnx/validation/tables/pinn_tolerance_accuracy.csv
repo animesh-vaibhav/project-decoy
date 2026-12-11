@@ -1,0 +1,7 @@
+axis,tolerance,units,v1_acc_within_tol,v2_acc_within_tol
+Surge X,10.0,N,0.9832,0.983
+Sway Y,10.0,N,0.9456,0.9732
+Heave Z,10.0,N,0.9816,0.9954
+Roll K,10.0,N*m,0.9782,0.9916
+Pitch M,10.0,N*m,0.6058,0.5996
+Yaw N,10.0,N*m,0.3018,0.3092

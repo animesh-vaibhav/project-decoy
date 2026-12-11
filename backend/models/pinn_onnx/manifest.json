@@ -1,0 +1,54 @@
+{
+  "schema_version": "1.0",
+  "active_model": {
+    "name": "ConditionedFossenPINN",
+    "version": "2.0",
+    "onnx_file": "sota_pinn_nndo_v2.onnx",
+    "external_data_file": "sota_pinn_nndo_v2.onnx.data",
+    "sha256_onnx": "670355DB5C5566962F4FF14B4457B64BE087D3AADE49AAA8D21A12BFF44B4585",
+    "sha256_external_data": "54735290047EFEB11D118CADFD837014A81D589A37E1CEC8B8D40523C43CDB72",
+    "onnx_opset": 18,
+    "onnx_ir_version": 10,
+    "pytorch_trainable_parameters": 30170,
+    "pytorch_registered_buffers": 99,
+    "onnx_initializer_elements": 30307,
+    "onnx_nodes": 106,
+    "onnx_initializers": 55,
+    "training_script": "training/train_conditioned_pinn.py",
+    "training_dataset": "datasets/raw/sota_auv_dataset.h5",
+    "normalization": "Embedded in ONNX forward graph (nu_scale, u_mean, u_std + dimensionless rho_ratio and mu_ratio)"
+  },
+  "baseline_model": {
+    "name": "CalibratedPINN_NNDO",
+    "version": "1.0",
+    "onnx_file": "v1_baseline/sota_pinn_nndo.onnx",
+    "external_data_file": "v1_baseline/sota_pinn_nndo.onnx.data",
+    "scalers_file": "v1_baseline/pinn_scalers.pt",
+    "sha256_onnx": "A8F2D3F6BF191A55FF9348812C0186F7C0DAFC8CA2047EC89CDD775C3AA5A256",
+    "sha256_external_data": "E45EF42274F63BC302FACFA90F80EF6E70EDF4FE3AEB6F4112A8679DA86A7C37",
+    "sha256_scalers": "F7B8879B01DEEE126122E5BBDF0A71C59B22052D3614800627C194B53000C04E",
+    "onnx_opset": 14,
+    "onnx_ir_version": 10,
+    "pytorch_trainable_parameters": 33622,
+    "pytorch_registered_buffers": 82,
+    "onnx_initializer_elements": 33718,
+    "onnx_nodes": 40,
+    "onnx_initializers": 30,
+    "training_script": "training/train_pinn_nndo.py",
+    "training_dataset": "datasets/raw/sota_auv_dataset.h5",
+    "normalization": "Embedded in ONNX forward graph (x_mean/std, env_mean/std, u_mean/std)"
+  },
+  "io_contract": {
+    "inputs": [
+      {"name": "state_x", "dtype": "float32", "shape": [1, 12], "units": "[m, m, m, rad, rad, rad, m/s, m/s, m/s, rad/s, rad/s, rad/s]"},
+      {"name": "env_params", "dtype": "float32", "shape": [1, 5], "units": "[degC, PSU, kg/m^3, m/s, m^3]"},
+      {"name": "control_u", "dtype": "float32", "shape": [1, 6], "units": "[RPM, N, rad, rad, rad, rad]"}
+    ],
+    "outputs": [
+      {"name": "M_dyn", "dtype": "float32", "shape": [1, 6, 6], "description": "Symmetric positive-definite mass matrix"},
+      {"name": "C_dyn", "dtype": "float32", "shape": [1, 6, 6], "description": "Coriolis-centripetal matrix (skew-symmetric in v2)"},
+      {"name": "D_dyn", "dtype": "float32", "shape": [1, 6, 6], "description": "Hydrodynamic damping matrix (strictly positive diagonal in v2)"},
+      {"name": "tau_d_hat", "dtype": "float32", "shape": [1, 6], "description": "Neural disturbance observer estimate [N, N, N, N*m, N*m, N*m]"}
+    ]
+  }
+}

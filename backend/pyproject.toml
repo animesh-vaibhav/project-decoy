@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "decoy-backend"
+version = "5.0.0"
+description = "Project Decoy 6-DOF AUV Physics, Guidance, Estimation, and PINN ONNX Runtime Backend"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.14",
+    "pandas>=2.2",
+    "h5py>=3.11",
+    "torch>=2.5",
+    "onnx>=1.16",
+    "onnxruntime>=1.19",
+    "filterpy>=1.4.5",
+    "tqdm>=4.66",
+    "matplotlib>=3.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+decoy-backend = "decoy_backend.main:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["decoy_backend*"]
+
+[tool.pytest.ini_options]
+testpaths = ["../tests"]
+pythonpath = ["."]

@@ -1,0 +1,50 @@
+{
+  "manifest_version": "1.0",
+  "datasets": [
+    {
+      "name": "sota_auv_dataset_250k_h5",
+      "path": "datasets/raw/sota_auv_dataset.h5",
+      "mirror_csv_path": "datasets/raw/sota_auv_dataset.csv",
+      "original_source": "In-house synthetic Fossen 6-DOF RK4 physics generator (sota_auv_generator.py)",
+      "source_url": null,
+      "author": "Project Decoy",
+      "license": "Project-internal synthetic data",
+      "file_date": "2026-09-26",
+      "version": "2.0",
+      "format": "HDF5 (dataset key='dataset', dtype=float32) + CSV mirror",
+      "samples": 250000,
+      "valid_continuous_transitions": 249999,
+      "features": 56,
+      "timestep_s": 0.05,
+      "preprocessing": "Filter |next_pos_z - pos_z| < 5.0 m; wrap psi into [-pi, pi]; optional synthetic CTD T/S augmentation in train_conditioned_pinn.py",
+      "models_using_dataset": [
+        "backend/models/pinn_onnx/sota_pinn_nndo_v2.onnx",
+        "backend/models/pinn_onnx/v1_baseline/sota_pinn_nndo.onnx"
+      ],
+      "split": {
+        "method": "Random permutation (numpy.random.default_rng(42))",
+        "train_fraction": 0.85,
+        "validation_fraction": 0.15
+      },
+      "sha256_h5": "1220EF565EE21E3A4A6B0BCA340A0DECCB2914225B79F2A1DD8CDFB49AF52DBB",
+      "sha256_csv": "D531DF38D00F2B0F14D61B788E242BF8D6321E4ABDDB05CACDD4627BB8A29C69"
+    },
+    {
+      "name": "sota_auv_dataset_100k_v1",
+      "path": "datasets/raw/sota_auv_dataset_100k_v1.csv",
+      "original_source": "Earlier in-house 100k synthetic run of sota_auv_generator.py",
+      "source_url": null,
+      "author": "Project Decoy",
+      "license": "Project-internal synthetic data",
+      "file_date": "2026-09-26",
+      "version": "1.0",
+      "format": "CSV",
+      "samples": 100000,
+      "features": 56,
+      "timestep_s": 0.05,
+      "models_using_dataset": [],
+      "status": "Preserved historical raw dataset",
+      "sha256_csv": "86314943EA586A24C4C894E12792DB42BC858A3CFE7D8887F9445A6BEDB519B5"
+    }
+  ]
+}

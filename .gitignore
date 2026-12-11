@@ -9,6 +9,7 @@ venv/
 
 # Large Local Training Datasets (> 50 MiB GitHub warning / > 100 MiB block)
 *.csv
+!backend/models/*/validation/tables/*.csv
 *.h5
 *.hdf5
 *.parquet

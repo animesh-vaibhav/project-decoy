@@ -1,0 +1,17 @@
+category,metric,value,units
+closed_loop_trajectory,terminal_position_error_m,0.2125,see_about_md
+closed_loop_trajectory,settling_time_0p75m_s,11.6,see_about_md
+closed_loop_trajectory,climb_step_overshoot_m,0.0,see_about_md
+closed_loop_trajectory,climb_step_terminal_err_m,0.4414,see_about_md
+closed_loop_trajectory,calm_equilibrium_pos_err_m,3e-06,see_about_md
+closed_loop_trajectory,calm_equilibrium_vel_norm,0.0,see_about_md
+physical_consistency,coriolis_work_max_W,9.239099540956913e-13,see_about_md
+physical_consistency,rk4_0p05s_vs_0p005s_pos_mae_m,1.0515e-07,see_about_md
+physical_consistency,rk4_0p05s_vs_0p005s_pos_rmse_m,1.8348e-07,see_about_md
+physical_consistency,rk4_0p05s_vs_0p005s_vel_rmse_mps,1.2907e-07,see_about_md
+sweeps,shallow_storm_5x5_err_mean_m,0.2566,see_about_md
+sweeps,shallow_storm_5x5_err_max_m,0.4863,see_about_md
+sweeps,shallow_storm_5x5_roll_max_deg,12.15,see_about_md
+sweeps,seabed_4x5_min_clearance_m,1.2365,see_about_md
+sweeps,lhs_n20_err_mean_m,0.2506,see_about_md
+sweeps,lhs_n20_err_max_m,0.2681,see_about_md

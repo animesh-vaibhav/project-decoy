@@ -1,49 +1,87 @@
-# Marine Digital Twin V4.4 (Project Decoy)
+# Project Decoy V5.0
 
-Real-time cyber-physical marine engineering digital twin coupling an authoritative `20 Hz` **Fossen 6-DOF + Adaptive ILOS + UKF + NDO + ONNX PINN** Python backend with a **Unity `6000.6.3f1` (`URP 17.6.0`)** 3D visualization, GPU Gerstner ocean shader, full three-biome procedural marine environments, and an Apple-inspired dark frosted glassmorphism engineering dashboard (`1280x720`).
+Project Decoy is a real-time 6-degree-of-freedom (6-DOF) autonomous underwater decoy digital twin. It couples an authoritative `20 Hz` Python physics, estimation, guidance, and neural-surrogate backend (`backend/decoy_backend`) over localhost UDP with a Unity `6000.6.3f1` (`URP 17.6.0`) 3D visualization and interactive engineering dashboard (`frontend/unity`).
 
 ---
 
-## Quick Start
+## 1. What Project Decoy Demonstrates
+- **Authoritative 6-DOF Marine Vehicle Dynamics:** Full Fossen rigid-body and hydrodynamic equations (added mass, linear/quadratic drag, metacentric righting moments, CTD seawater properties, Airy surface waves, and 9-unit symmetrical propulsion).
+- **Estimation & Disturbance Rejection:** Vectorized 12-DOF Unscented Kalman Filter (`UKFStateEstimator`), singularity-free `SO(3)` quaternion observer for vertical (`+90°`) sonar-up maneuvers, and calibrated anti-windup Nonlinear Disturbance Observer (`NonlinearDisturbanceObserver`).
+- **Physics-Informed Neural Surrogate (PINN ONNX):** Cholesky-SPD mass matrix, exact skew-symmetric Coriolis matrix ($\boldsymbol{\nu}^\top \mathbf{C}\boldsymbol{\nu} \approx 7.36 \times 10^{-15}\text{ W}$), strictly positive damping, and `±35°` out-of-distribution (OOD) gating running at `~0.17 ms` per step on CPU.
+- **Multi-Biome 3D Visualization:** Four Unity scenes (`SampleScene`, `CoastalShowcase`, `DeepUnderwater`, `EngineeringInspection`) with procedural reefs/vents/kelp/corals, obstacle colliders, deep-sea searchlight, abyssal blue glimmers, and an Apple-inspired frosted dark glassmorphism UI Toolkit dashboard.
 
-```powershell
-# 1. Install dependencies
-pip install -r requirements.txt
+---
 
-# 2. Run the full verification suite (75+ tests covering physics, storm idle, and all 3 biomes)
-pytest tests/ -v
+## 2. System Architecture & Communication
+- **Backend (`backend/decoy_backend/`):** Executes the `20 Hz` (`dt = 0.05 s`) simulation loop (`main.py`), listens for Unity JSON commands on **UDP `5005`**, transmits 42-float (`168-byte`) primary telemetry on **UDP `5006`**, and transmits 14-float (`56-byte`) extended guidance/vertical-fan telemetry on **UDP `5007`**.
+- **Frontend (`frontend/unity/`):** Receives UDP packets on a background thread (`AUV_Telemetry_Client.cs`), interpolates NED state into Unity `[East, -Down, North]` coordinates at `60+ FPS`, renders the 6-zone CAD cutaway vehicle (`AUVVisualRig.cs`), and sends pilot/environment UI changes back to Python.
 
-# 3. Start the 20 Hz backend (Fossen or PINN ONNX v2)
-python -u sota_interactive_backend.py --controller pinn
+See [docs/ARCHITECTURE.md](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/ARCHITECTURE.md) and [PROJECT_STRUCTURE.md](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/PROJECT_STRUCTURE.md) for the complete module map and packet schemas.
+
+---
+
+## 3. Models & Datasets
+- **Fossen 6-DOF Model (`backend/models/fossen/`):** Analytical plant and control reference ([ABOUT.md](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/backend/models/fossen/ABOUT.md), [PARAMETERS.md](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/backend/models/fossen/PARAMETERS.md)).
+- **Conditioned PINN ONNX v2 (`backend/models/pinn_onnx/`):** `ConditionedFossenPINN` (`30,170` trainable parameters, opset `18`, `sota_pinn_nndo_v2.onnx`) + preserved v1 baseline (`v1_baseline/sota_pinn_nndo.onnx`) ([ABOUT.md](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/backend/models/pinn_onnx/ABOUT.md), [manifest.json](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/backend/models/pinn_onnx/manifest.json)).
+- **Datasets (`datasets/`):** In-house synthetic 6-DOF RK4 trajectories (`datasets/raw/sota_auv_dataset.h5`, `250,000 × 56`, plus CSV mirror and `100k` v1 history) ([DATASET_CATALOG.md](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/datasets/DATASET_CATALOG.md)).
+
+---
+
+## 4. Installation & Dependencies
+- **Hardware Envelope Tested:** Windows 11, `AMD Ryzen AI 7 350`, `AMD Radeon 860M` iGPU, `32 GB RAM`.
+- **Python (`3.10+`, tested on `3.12.10`):**
+  ```powershell
+  pip install -r backend/requirements.txt
+  ```
+- **Unity:** Unity `6000.6.3f1` (`URP 17.6.0`). See [docs/INSTALLATION_GUIDE.md](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/INSTALLATION_GUIDE.md).
+
+---
+
+## 5. Quick Start (Launch & Shutdown)
+1. **Start the Python backend** (from any directory):
+   ```bat
+   scripts\run_backend.bat pinn
+   ```
+   *(Pass `fossen` instead of `pinn` to run purely analytical Fossen control.)*
+2. **Open Unity:** Launch Unity `6000.6.3f1` on `frontend/unity`, open `Assets/Scenes/SampleScene.unity`, and press **Play**.
+3. **Verify connection:** Confirm the top-left dashboard status pill turns green (`UDP 5005/5006 LOCKED`).
+4. **Shut down:** Exit Play Mode in Unity, then press `Ctrl+C` in the backend terminal.
+
+---
+
+## 6. Testing & Reproducing Model Evaluations
+- **Run all automated backend, integration, regression, and performance tests:**
+  ```bat
+  scripts\run_tests.bat
+  ```
+- **Reproduce all Fossen & PINN ONNX validation metrics, CSV tables, and plots:**
+  ```bat
+  scripts\run_validation.bat
+  ```
+  Outputs are written directly to `backend/models/fossen/validation/` and `backend/models/pinn_onnx/validation/`. See [docs/TESTING_GUIDE.md](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/TESTING_GUIDE.md).
+
+---
+
+## 7. Known Limitations & Future Development
+- **PINN Yaw/Pitch Dataset Gap:** The `sota_auv_dataset.h5` training targets omit the closed-loop aft-fin cross-coupling (`95 * u_fwd * v`). Runtime `PinnOnnxRuntime` compensates via `tau_diag_ref` residual isolation and `±35°` OOD pitch gating.
+- **Analytical Obstacle Avoidance:** Current obstacle avoidance uses pre-registered circular seabed landmarks rather than dynamic 3D mesh raycasting.
+- **Future Roadmap (`future_development/`):** Visual realism upgrades, interactive 3D obstacles, educational simulated moving-hazard avoidance, and cooperative multi-agent mesh networking are documented separately in [future_development/ROADMAP.md](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/future_development/ROADMAP.md) (not yet implemented).
+
+---
+
+## 8. Top-Level Directory Map
+```text
+project decoy/
+├── README.md                  # Master project overview & quickstart
+├── PROJECT_STRUCTURE.md       # Complete directory & module inventory
+├── CHANGELOG.md               # V3.x -> V4.x -> V5.0 release history
+├── frontend/unity/            # Unity 6000.6.3f1 URP frontend
+├── backend/                   # Modular decoy_backend package + fossen & pinn_onnx models
+├── datasets/                  # Immutable raw datasets, processed area & provenance manifests
+├── tests/                     # Centralized backend, integration, regression & performance tests
+├── docs/                      # Architecture, catalog, installation, testing & troubleshooting guides
+├── reports/                   # System validation, performance & experiment reports
+├── future_development/        # Separate forward-looking roadmap & research proposals
+├── scripts/                   # Portable Windows launch, test, validation & live-verify scripts
+└── miscellaneous/             # Archived schematics, legacy scripts, historical docs & manifest
 ```
-
-Open `animesh vaibhav/decoy` in **Unity `6000.6.3f1`**, load `Assets/Scenes/SampleScene.unity`, and press **Play** (`UDP 5005/5006 LOCKED` turns green in the top bar).
-
----
-
-## Key V4.2–V4.4 Capabilities
-
-- **Smooth Shallow-Storm Idle Stability:** Calibrated anti-windup NDO, low-pass Schmitt-trigger weathervaning, always rate-limited heading, and $C^0$ continuous transit blending eliminate `10 Hz` NDO ping-pong and one-sided recovery braking walls across any wave/current direction.
-- **Populated Multi-Biome Underwater Worlds (`CoastalShowcase`, `SampleScene`, `DeepUnderwater`):**
-  - **Shallow Ocean (`11 m`):** Sunlit reef outcrops with obstacle colliders, swaying kelp/broad sea plants/seagrass, branching/dome/fan corals, scallop & spiral shells, and caustics.
-  - **Normal Ocean (`75 m`):** Intermediate-depth kelp stands, gorgonian sea fans, mesophotic corals, rock ridges with obstacle colliders, and pelagic glimmer dust.
-  - **Deep Ocean (`120 m`):** Hydrothermal chimney spires with obstacle colliders, glowing mineral vents, lophelia corals, sea pens, restored volumetric downward searchlight cone, hull exterior fill light, and **floating blue glimmer dots** (`Abyssal_Glimmer_Dots`).
-- **Obstacle-Aware Patrol & Survey Across All 3 Scenes:** Depth-aware obstacle planning routes safely around `COASTAL_ROCKS`, `NORMAL_ROCKS`, and `DEEP_ROCKS` while terminating `Survey` cleanly in `HOLD`.
-- **9-Unit Symmetrical Propulsion + Singularity-Free Vertical Sonar-Up (`+90°`):** Aft axial prop + `8` symmetrical `45°` side thrusters + `SO(3)` quaternion high-pitch observer.
-- **Conditioned ONNX PINN (`sota_pinn_nndo_v2.onnx`):** Cholesky-SPD mass, exact skew-symmetric Coriolis (`7.3e-15 W`), strictly dissipative damping (`< 0.2 ms`).
-
----
-
-## Active Documentation Suite (`docs/`)
-
-| Document | Focus |
-| :--- | :--- |
-| [V4.4 Final Audit Report](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/V44_FINAL_AUDIT_REPORT.md) | Cross-scene matrix & V4.4 verification sign-off |
-| [V4.4 Storm Idle Root Cause & Fix](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/V44_STORM_IDLE_FIX_AND_ROOT_CAUSE.md) | Shallow storm stopping diagnosis, symmetric tests & metrics |
-| [V4.4 Project Structure & Dependencies](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/V44_PROJECT_STRUCTURE_AND_DEPENDENCIES.md) | Repository map, dependency matrix, archive & `Miscellaneous/` registry |
-| [System Architecture & Overview](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/V42_SYSTEM_ARCHITECTURE_AND_OVERVIEW.md) | Closed-loop pipeline and hardware envelope |
-| [Physics, Control, Propulsion & Navigation](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/V42_PHYSICS_CONTROL_AND_NAVIGATION_GUIDE.md) | Fossen 6-DOF equations, UKF/NDO, DO-MPC, ILOS & 9-unit propulsion |
-| [ML, PINN, Datasets & Experiments](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/V42_ML_PINN_DATASETS_AND_EXPERIMENTS.md) | `250k` HDF5 dataset, `v1` vs `v2` ONNX benchmark, parameter sweeps |
-| [Unity Scenes, Environments, UI & Lighting](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/V42_UNITY_SCENES_UI_AND_LIGHTING.md) | 4 scenes, procedural biomes, Bloom/shader fix & UI Toolkit |
-| [UDP Protocols, Parameters & Conventions](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/V42_PROTOCOLS_PARAMETERS_AND_CONVENTIONS.md) | NED↔Unity transforms & UDP `5005`/`5006`/`5007` schemas |
-| [Setup, Execution & Troubleshooting](file:///C:/Users/KIIT/Desktop/ML%20JUPYTER/project%20decoy/docs/V42_SETUP_EXECUTION_AND_TROUBLESHOOTING.md) | Local execution & integrated graphics troubleshooting |
